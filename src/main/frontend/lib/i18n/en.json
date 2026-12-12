@@ -1131,5 +1131,15 @@
   "YouTube-Player-Fehler (Code {0}) für Video {1}": "YouTube player error (code {0}) for video {1}",
   "Fehler beim Erstellen des YouTube-Players:": "Error creating the YouTube player:",
   "Fehler beim Laden des Videos in den bestehenden Player:": "Error loading the video into the existing player:",
-  "Video nicht verfügbar - der Rechteinhaber hat die Einbettung dieses Videos außerhalb von YouTube gesperrt.": "Video unavailable - the rights holder has disabled embedding outside YouTube."
+  "Video nicht verfügbar - der Rechteinhaber hat die Einbettung dieses Videos außerhalb von YouTube gesperrt.": "Video unavailable - the rights holder has disabled embedding outside YouTube.",
+  "Wir sagen Danke!": "Thank you!",
+  "+ Konzert-Sponsoren anlegen": "+ Add concert sponsors",
+  "Konzert-Sponsoren": "Concert sponsors",
+  "Block entfernen": "Remove block",
+  "Unterzeile (z.B. Datum und Ort)": "Subtitle (e.g. date and place)",
+  "Sichtbar bis (TT.MM.JJJJ, leer = immer)": "Visible until (DD.MM.YYYY, empty = always)",
+  "Vorhandene Sponsoren anhaken": "Tick existing sponsors",
+  "Nur beim Konzert (nicht in der normalen Liste)": "Concert only (not in the normal list)",
+  "+ Nur-Konzert-Sponsor": "+ Concert-only sponsor",
+  "Eigene Logos für die Konzert-Kacheln": "Own logos for the concert tiles"
 }

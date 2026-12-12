@@ -17,6 +17,8 @@ import PreisgruppenTab from './components/PreisgruppenTab'
 import AntraegeTab from './components/AntraegeTab'
 import { AdminDocsPanel } from './components/AdminDocsPanel'
 import { ImageField, AssetPickerModal } from './components/ImageField'
+import ConcertSponsorsForm from './components/ConcertSponsorsForm'
+import type { ConcertSponsorBlock } from '@/types/page'
 import { ConfirmDialog } from './components/ui/ConfirmDialog'
 import { useToast } from './components/ui/Toast'
 import { HelpHint } from './components/ui/HelpHint'
@@ -1076,7 +1078,13 @@ function SponsorGridForm({ content, onChange }: { content: Record<string, unknow
         <textarea value={String(content.intro ?? '')} onChange={e => onChange({ ...content, intro: e.target.value })} rows={2}
           className="w-full rounded-lg border border-white/10 bg-slate-900 px-3 py-2 text-sm text-gray-200 focus:border-green-500 focus:outline-none resize-y" />
       </div>
-      
+
+      <ConcertSponsorsForm
+        concert={content.concert as ConcertSponsorBlock | undefined}
+        sponsorNames={sponsors.map(s => s.name)}
+        onChange={c => onChange({ ...content, concert: c })}
+      />
+
       {/* Sortierfunktion */}
       <div className="flex flex-col gap-2 p-3 rounded-lg border border-white/10 bg-slate-800">
         <label className="text-xs font-bold text-gray-300"><T value={"Sortierung"} /></label>

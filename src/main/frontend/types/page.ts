@@ -158,10 +158,26 @@ export interface Sponsor {
   email?: string
   locations?: SponsorLocation[]  // für Sponsoren mit mehreren Standorten
 }
+export interface ConcertSponsorItem {
+  name: string
+  /** true = nur beim Konzert, sonst Verweis auf einen Sponsor aus der Liste (gleicher Name) */
+  own?: boolean
+  /** eigenes Kachel-Logo; ohne Angabe wird das Bild des Sponsors verwendet */
+  imageUrl?: string
+  website?: string
+}
+export interface ConcertSponsorBlock {
+  title?: string
+  subtitle?: string
+  /** dd.MM.yyyy, inklusive; leer = immer sichtbar */
+  visibleUntil?: string
+  items: ConcertSponsorItem[]
+}
 export interface SponsorGridContent {
   heading?: string
   intro?: string
   sponsors: Sponsor[]
+  concert?: ConcertSponsorBlock
 }
 
 // ---------- INTERN_CHANGELOG ----------
