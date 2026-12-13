@@ -4,11 +4,13 @@ import { getApiBase } from '@/lib/api'
 import React, { useEffect, useState, Suspense, useCallback } from 'react'
 import { useAuth, isBoard } from '@/lib/auth'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { Selection, encodeSelection, selectionFor } from '@/lib/videoLinks'
 import Link from 'next/link'
 import YouTubePlayer from '@/components/YouTubePlayer'
 
 const API_BASE = getApiBase()
 const SIDEBAR_COLLAPSED_KEY = 'stz-videos-sidebar-collapsed'
+const PLAYLIST_COLLAPSED_KEY = 'stz-videos-playlist-collapsed'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -36,18 +38,7 @@ interface PlaylistItem {
   thumbnail: string
 }
 
-type Selection =
-  | { cat: 'SOMMER' | 'WINTER'; year: string; day: string | null; slot: string | null }
-  | { cat: 'WEITERE'; sub: string }
-
 // ─── URL helpers ──────────────────────────────────────────────────────────────
-
-function encodeSelection(s: Selection): string {
-  if (s.cat === 'WEITERE') return `WEITERE__${encodeURIComponent(s.sub)}`
-  if (s.day && s.slot) return `${s.cat}__${s.year}__${encodeURIComponent(s.day)}__${encodeURIComponent(s.slot)}`
-  if (s.day) return `${s.cat}__${s.year}__${encodeURIComponent(s.day)}`
-  return `${s.cat}__${s.year}`
-}
 
 function decodeSelection(p: string | null): Selection | null {
   if (!p) return null
@@ -182,12 +173,6 @@ function isSel(sel: Selection | null, item: Selection): boolean {
 // gezeigt (Backend liefert bereits nach position/title sortiert). Wird sowohl für
 // die Anzeige als auch fürs automatische Öffnen des ersten Videos genutzt (wie bei
 // YouTube: Playlist auswählen → erstes Video spielt sofort, Rest steht rechts).
-function selectionFor(v: VideoEntry): Selection | null {
-  if (v.category === 'WEITERE') return v.subcategory ? { cat: 'WEITERE', sub: v.subcategory } : null
-  if ((v.category === 'SOMMER' || v.category === 'WINTER') && v.year) return { cat: v.category, year: v.year, day: v.day || null, slot: null }
-  return null
-}
-
 function videosForSelection(videos: VideoEntry[], sel: Selection): VideoEntry[] {
   if (sel.cat === 'WEITERE') {
     return videos
@@ -560,7 +545,11 @@ function WatchArea({
   const [systemPipActive, setSystemPipActive] = useState(false)
   const [systemPipSupported, setSystemPipSupported] = useState(false)
   const [linkCopied, setLinkCopied] = useState(false)
-  const [playlistCollapsed, setPlaylistCollapsed] = useState(false)
+  // Ausgeblendete Playlist bleibt ausgeblendet, auch beim naechsten Video.
+  const [playlistCollapsed, setPlaylistCollapsed] = useState(() => window.localStorage.getItem(PLAYLIST_COLLAPSED_KEY) === '1')
+  useEffect(() => {
+    window.localStorage.setItem(PLAYLIST_COLLAPSED_KEY, playlistCollapsed ? '1' : '0')
+  }, [playlistCollapsed])
 
   useEffect(() => {
     setSystemPipSupported(typeof window !== 'undefined' && !!window.documentPictureInPicture)
@@ -1331,7 +1320,11 @@ function VideosPageInner() {
           }
           // Die ID kann ein Einzelvideo oder eine ganze Playlist sein (Änderungsprotokoll).
           const directHit = scope.find(v => v.youtubeId === videoParam)
-          if (directHit) {
+          const hitSelection = directHit ? selectionFor(directHit) : null
+          if (directHit?.type === 'PLAYLIST' && hitSelection) {
+            // Alter Link auf eine ganze Playlist: wie beim Durchklicken nur die Auswahl zeigen.
+            router.replace(`?v=${encodeSelection(hitSelection)}`, { scroll: false })
+          } else if (directHit) {
             open(directHit)
           } else {
             const pool = scope

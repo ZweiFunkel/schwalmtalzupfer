@@ -4,6 +4,7 @@ import { T } from '@/lib/i18n/LanguageProvider'
 import React, { useEffect, useState } from 'react'
 import { getApiBase } from '@/lib/api'
 import Link from 'next/link'
+import { videoHref } from '@/lib/videoLinks'
 import { InternChangelogContent, InternChangelogEntry, InternChangelogEntryType } from '@/types/page'
 
 interface TypeCfg {
@@ -20,13 +21,13 @@ const TYPE_CONFIG: Record<InternChangelogEntryType, TypeCfg> = {
   info:   { label: 'Info',   dot: 'bg-blue-500',  badge: 'bg-blue-100 border-blue-400/50 dark:bg-blue-900/40 dark:border-blue-500/30', badgeText: 'text-blue-700 dark:text-blue-400' },
 }
 
-interface AutoVideo { id: string; title: string; type: string; youtubeId?: string | null; releaseAt?: string | null; createdAt?: string | null; released?: boolean }
+interface AutoVideo { id: string; title: string; type: string; youtubeId?: string | null; releaseAt?: string | null; createdAt?: string | null; released?: boolean; category?: string | null; year?: string | null; day?: string | null; subcategory?: string | null }
 
 const AUTO_DAYS = 14
 const pad = (n: number) => String(n).padStart(2, '0')
 const fmt = (d: Date) => `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`
 function parseDe(s: string): number {
-  const m = /^(d{2}).(d{2}).(d{4})/.exec(s.trim())
+  const m = /^(\d{1,2})\.(\d{1,2})\.(\d{4})/.exec(s.trim())
   return m ? new Date(+m[3], +m[2] - 1, +m[1]).getTime() : 0
 }
 
@@ -51,7 +52,7 @@ function useAutoVideoEntries(): (InternChangelogEntry & { _t: number })[] {
               content: `Wird am ${fmt(d)} um ${pad(d.getHours())}:${pad(d.getMinutes())} Uhr freigeschaltet.`, link: '/intern/videos' })
           } else if (t <= now && now - t <= AUTO_DAYS * 86400000) {
             out.push({ _t: t, date: fmt(d), type: 'new', title: v.title,
-              content: 'Neues Video wurde hinzugefügt!', link: v.youtubeId ? `/intern/videos?video=${v.youtubeId}` : '/intern/videos' })
+              content: 'Neues Video wurde hinzugefügt!', link: videoHref(v) })
           }
         }
         setAuto(out)
