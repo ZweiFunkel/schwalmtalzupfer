@@ -1306,6 +1306,8 @@ function VideosPageInner() {
         // als beim normalen Durchklicken (kein Auto-Play), weil ein gezielter
         // Link genau dorthin führen soll, wohin er zeigt.
         const videoParam = searchParams.get('video')
+        // Link auf eine reine Auswahl (z.B. aus der Suche): offenen Player schliessen.
+        if (!videoParam) setWatch(null)
         if (videoParam) {
           // Search results link directly with ?video=... and do not know the
           // sidebar selection. Look through all accessible entries so the

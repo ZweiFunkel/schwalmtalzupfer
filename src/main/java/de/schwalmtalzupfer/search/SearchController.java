@@ -67,7 +67,7 @@ public class SearchController {
             for (Video video : videos.getAll(null)) {
                 if (!video.isReleased()) continue; // Teaser/unreleased nie in der Suche
                 if ("PLAYLIST".equals(video.getType())) {
-                    add(results, query, video.getTitle(), Objects.toString(video.getSubcategory(), ""), "/intern/videos", "Videos");
+                    add(results, query, video.getTitle(), Objects.toString(video.getSubcategory(), ""), playlistHref(video), "Playlist");
                     List<PlaylistItem> items = videos.cachedPlaylistItems(video.getYoutubeId());
                     if (items != null) for (PlaylistItem item : items) add(results, query, item.getTitle(), video.getTitle(), "/intern/videos?video=" + encode(item.getVideoId()), "Video");
                 } else add(results, query, video.getTitle(), Objects.toString(video.getSubcategory(), "") + " " + Objects.toString(video.getYear(), ""), "/intern/videos?video=" + encode(video.getYoutubeId()), "Video");
@@ -83,6 +83,19 @@ public class SearchController {
     static String normalize(String value) {
         return Normalizer.normalize(value.toLowerCase(Locale.ROOT).replace("ß", "ss"), Normalizer.Form.NFD).replaceAll("\\p{M}", "").replaceAll("\\s+", " ");
     }
+    /** Gleicher Link wie beim Durchklicken im Archiv (siehe frontend/lib/videoLinks.ts). */
+    static String playlistHref(Video v) {
+        String selection = null;
+        if ("WEITERE".equals(v.getCategory())) {
+            if (v.getSubcategory() != null && !v.getSubcategory().isBlank()) selection = "WEITERE__" + encodePart(v.getSubcategory());
+        } else if (("SOMMER".equals(v.getCategory()) || "WINTER".equals(v.getCategory())) && v.getYear() != null && !v.getYear().isBlank()) {
+            selection = v.getCategory() + "__" + v.getYear();
+            if (v.getDay() != null && !v.getDay().isBlank()) selection += "__" + encodePart(v.getDay());
+        }
+        // ohne Einordnung wenigstens die Playlist selbst oeffnen
+        return selection == null ? "/intern/videos?video=" + encode(v.getYoutubeId()) : "/intern/videos?v=" + selection;
+    }
+    private static String encodePart(String value) { return encode(value).replace("+", "%20"); }
     private static String encode(String value) { return URLEncoder.encode(value, StandardCharsets.UTF_8); }
     static String visibleText(Object value, boolean textField) {
         if (value instanceof String s) return textField ? s.replaceAll("<[^>]*>", " ") : "";
