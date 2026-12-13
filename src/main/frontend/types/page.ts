@@ -171,6 +171,8 @@ export interface ConcertSponsorBlock {
   subtitle?: string
   /** dd.MM.yyyy, inklusive; leer = immer sichtbar */
   visibleUntil?: string
+  /** Deckblatt der Diashow (16:9) */
+  coverUrl?: string
   items: ConcertSponsorItem[]
 }
 export interface SponsorGridContent {

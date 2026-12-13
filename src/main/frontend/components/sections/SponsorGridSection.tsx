@@ -5,6 +5,7 @@ import { T, L } from '@/lib/i18n/LanguageProvider'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { SponsorGridContent, Sponsor, SponsorLocation, ConcertSponsorBlock } from '@/types/page'
 import Lightbox from '@/components/Lightbox'
+import ConcertSlideshow from './ConcertSlideshow'
 import { useTheme } from '@/lib/ThemeProvider'
 import { usePageLoad } from '@/lib/AppLoadingContext'
 
@@ -31,32 +32,18 @@ export function concertVisible(until: string | undefined, now = new Date()): boo
 
 function ConcertBlock({ concert, sponsors }: { concert: ConcertSponsorBlock; sponsors: Sponsor[] }) {
   const byName = new Map(sponsors.map(s => [s.name, s]))
-  const tiles = concert.items
+  const slides = concert.items
     .filter(i => i.name.trim() && (i.own || byName.has(i.name)))
-    .map(i => ({ ...i, image: i.imageUrl || byName.get(i.name)?.imageUrl, site: i.own ? safeWebsiteUrl(i.website ?? '') : null }))
-  if (tiles.length === 0) return null
-  const tileCls = 'flex h-28 items-center justify-center overflow-hidden rounded-xl border border-gray-200 bg-white p-3 transition hover:-translate-y-0.5 hover:shadow-lg'
-  return (
-    <div className="mb-14 rounded-2xl border border-green-500/40 bg-green-500/5 p-6 sm:p-8">
-      <div className="mb-6 text-center">
-        <p className="text-xs font-bold uppercase tracking-widest text-green-600 dark:text-green-400"><T value={"Wir sagen Danke!"} /></p>
-        {concert.title && <h3 className="mt-2 text-2xl sm:text-3xl font-extrabold text-gray-900 dark:text-white"><T value={concert.title} /></h3>}
-        {concert.subtitle && <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">{concert.subtitle}</p>}
-      </div>
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-        {tiles.map(t => {
-          const inner = t.image
-            // eslint-disable-next-line @next/next/no-img-element
-            ? <img src={t.image} alt={t.name} className="max-h-full max-w-full object-contain" />
-            : <span className="text-center text-sm font-bold text-slate-900">{t.name}</span>
-          if (!t.own) return <a key={t.name} href={`#${sponsorAnchor(t.name)}`} title={t.name} className={tileCls}>{inner}</a>
-          return t.site
-            ? <a key={t.name} href={t.site} target="_blank" rel="noopener noreferrer" title={t.name} className={tileCls}>{inner}</a>
-            : <div key={t.name} title={t.name} className={tileCls}>{inner}</div>
-        })}
-      </div>
-    </div>
-  )
+    .map(i => {
+      const sponsor = i.own ? undefined : byName.get(i.name)
+      const site = safeWebsiteUrl((i.website || sponsor?.website) ?? '')
+      // Betriebe ohne eigene Webseite: anrufen
+      const phone = (sponsor?.phone ?? '').replace(/[^+0-9]/g, '')
+      return { name: i.name, image: i.imageUrl || sponsor?.imageUrl,
+        link: site || (phone ? `tel:${phone}` : null), linkLabel: site ? 'Zur Webseite' : 'Anrufen' }
+    })
+  if (slides.length === 0) return null
+  return <ConcertSlideshow title={concert.title} subtitle={concert.subtitle} cover={concert.coverUrl} slides={slides} />
 }
 
 function MapPin() {

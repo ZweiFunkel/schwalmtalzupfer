@@ -1,4 +1,6 @@
 {
+  "Zur Webseite": "Visit website",
+  "Anrufen": "Call",
   "Interne Infos": "Internal information",
   "Interne Infos (nur im internen Kalender)": "Internal information (internal calendar only)",
   "Jede Seite der Website besteht aus mehreren": "Every page on the website consists of several",
@@ -1141,5 +1143,5 @@
   "Vorhandene Sponsoren anhaken": "Tick existing sponsors",
   "Nur beim Konzert (nicht in der normalen Liste)": "Concert only (not in the normal list)",
   "+ Nur-Konzert-Sponsor": "+ Concert-only sponsor",
-  "Eigene Logos für die Konzert-Kacheln": "Own logos for the concert tiles"
+  "Eigene Logos für die Diashow": "Own logos for the slideshow"
 }

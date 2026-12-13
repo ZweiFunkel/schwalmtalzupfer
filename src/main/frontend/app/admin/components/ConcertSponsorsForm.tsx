@@ -42,6 +42,8 @@ export default function ConcertSponsorsForm({ concert, sponsorNames, onChange }:
       <label className="text-xs text-gray-400"><T value="Sichtbar bis (TT.MM.JJJJ, leer = immer)" />
         <input className={input} placeholder="31.01.2027" value={concert.visibleUntil ?? ''} onChange={e => set({ visibleUntil: e.target.value })} /></label>
 
+      <ImageField label="Deckblatt der Diashow (16:9, optional)" value={concert.coverUrl ?? ''} onChange={v => set({ coverUrl: v || undefined })} />
+
       <p className="text-xs text-gray-400"><T value="Vorhandene Sponsoren anhaken" /> ({picked.size})</p>
       <div className="grid grid-cols-2 lg:grid-cols-3 gap-x-3 gap-y-1">
         {known.map(n => (
@@ -67,7 +69,7 @@ export default function ConcertSponsorsForm({ concert, sponsorNames, onChange }:
 
       {picked.size > 0 && (
         <details>
-          <summary className="cursor-pointer text-xs text-gray-400"><T value="Eigene Logos für die Konzert-Kacheln" /></summary>
+          <summary className="cursor-pointer text-xs text-gray-400"><T value="Eigene Logos für die Diashow" /></summary>
           <div className="mt-2 flex flex-col gap-2">
             {items.map((it, i) => it.own ? null : (
               <ImageField key={it.name} label={it.name} value={it.imageUrl ?? ''} onChange={v => setItem(i, { imageUrl: v || undefined })} />
