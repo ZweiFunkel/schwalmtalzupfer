@@ -6,6 +6,7 @@ import './globals.css'
 import Link from 'next/link'
 import Navbar from '@/components/Navbar'
 import ScrollButtons from '@/components/ScrollButtons'
+import AdminEditButton from '@/components/AdminEditButton'
 import AnnouncementBanner from '@/components/AnnouncementBanner'
 import { AuthProvider } from '@/lib/auth'
 import { ThemeProvider } from '@/lib/ThemeProvider'
@@ -39,7 +40,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <AuthProvider><LanguageProvider>
             <AnnouncementBanner />
             <Navbar />
-            <main>{children}</main>
+            <main className="relative"><AdminEditButton />{children}</main>
             <footer className="border-t border-gray-200 dark:border-white/5 bg-gray-50 dark:bg-slate-950 py-10 text-center text-sm text-gray-500">
               <div className="mb-4 text-2xl opacity-30">♩ ♪ ♫ ♬</div>
 

@@ -1722,7 +1722,8 @@ export default function AdminPage() {
   const router = useRouter()
   const [tab, setTab] = useState<'pages' | 'assets' | 'meldungen' | 'settings' | 'members' | 'videos' | 'preisgruppen' | 'antraege' | 'kalender'>(() => {
     if (typeof window !== 'undefined') {
-      const saved = localStorage.getItem('admin_tab')
+      // Direktlink (?tab=...) hat Vorrang vor dem zuletzt geoeffneten Reiter
+      const saved = new URLSearchParams(window.location.search).get('tab') ?? localStorage.getItem('admin_tab')
       if (['assets', 'meldungen', 'settings', 'members', 'videos', 'preisgruppen', 'antraege', 'kalender'].includes(saved ?? '')) return saved as any
     }
     return 'pages'
@@ -1750,8 +1751,9 @@ export default function AdminPage() {
   // Redirect board/chef users (non-admin) to members tab by default
   useEffect(() => {
     if (!loading && user && !isAdmin(user) && (isBoard(user) || isChef(user)) && !boardTabInit) {
-      const saved = typeof window !== 'undefined' ? localStorage.getItem('admin_tab') : null
-      if (!saved || saved === 'pages' || saved === 'assets' || saved === 'settings' || saved === 'videos') {
+      const linked = new URLSearchParams(window.location.search).get('tab')
+      const saved = linked ?? localStorage.getItem('admin_tab')
+      if (!saved || saved === 'pages' || saved === 'assets' || saved === 'settings' || (saved === 'videos' && !linked)) {
         setTab('members')
       }
       setBoardTabInit(true)
@@ -1769,6 +1771,16 @@ export default function AdminPage() {
   }, [])
 
   useEffect(() => { if (tab === 'pages') loadPages() }, [tab, loadPages])
+
+  // ?page=slug (Knopf "Seite bearbeiten") oeffnet direkt den Editor dieser Seite - nur einmal
+  const linkedPageOpened = useRef(false)
+  useEffect(() => {
+    if (linkedPageOpened.current || pages.length === 0) return
+    linkedPageOpened.current = true
+    const slug = new URLSearchParams(window.location.search).get('page')
+    const match = slug ? pages.find(p => p.slug === slug) : undefined
+    if (match) setSelectedPage(match)
+  }, [pages])
 
   const createPage = async () => {
     if (!newSlug.trim() || !newTitle.trim()) return
