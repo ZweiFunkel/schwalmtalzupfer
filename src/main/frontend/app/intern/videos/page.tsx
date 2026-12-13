@@ -182,6 +182,12 @@ function isSel(sel: Selection | null, item: Selection): boolean {
 // gezeigt (Backend liefert bereits nach position/title sortiert). Wird sowohl für
 // die Anzeige als auch fürs automatische Öffnen des ersten Videos genutzt (wie bei
 // YouTube: Playlist auswählen → erstes Video spielt sofort, Rest steht rechts).
+function selectionFor(v: VideoEntry): Selection | null {
+  if (v.category === 'WEITERE') return v.subcategory ? { cat: 'WEITERE', sub: v.subcategory } : null
+  if ((v.category === 'SOMMER' || v.category === 'WINTER') && v.year) return { cat: v.category, year: v.year, day: v.day || null, slot: null }
+  return null
+}
+
 function videosForSelection(videos: VideoEntry[], sel: Selection): VideoEntry[] {
   if (sel.cat === 'WEITERE') {
     return videos
@@ -1315,17 +1321,26 @@ function VideosPageInner() {
           // Search results link directly with ?video=... and do not know the
           // sidebar selection. Look through all accessible entries so the
           // target opens even when no ?v= selection was supplied.
-          const pool = fromParam ? videosForSelection(data, fromParam) : data
-          const directHit = pool.find(v => v.type === 'VIDEO' && v.youtubeId === videoParam)
+          const scope = fromParam ? videosForSelection(data, fromParam) : data
+          // Ohne ?v= springt auch die Seitenleiste zum Treffer.
+          const open = (video: VideoEntry, startVideoId?: string) => {
+            if (cancelled) return
+            const sel = fromParam ?? selectionFor(video)
+            if (sel) setSelection(sel)
+            setWatch({ video, pool: sel ? videosForSelection(data, sel) : scope, startVideoId })
+          }
+          // Die ID kann ein Einzelvideo oder eine ganze Playlist sein (Änderungsprotokoll).
+          const directHit = scope.find(v => v.youtubeId === videoParam)
           if (directHit) {
-            if (!cancelled) setWatch({ video: directHit, pool })
+            open(directHit)
           } else {
+            const pool = scope
             for (const entry of pool.filter(v => v.type === 'PLAYLIST')) {
               try {
                 const r = await fetch(`${API_BASE}/api/intern/videos/playlist/${entry.youtubeId}`, { credentials: 'include' })
                 const items: PlaylistItem[] = r.ok ? await r.json() : []
                 if (items.some(i => i.videoId === videoParam)) {
-                  if (!cancelled) setWatch({ video: entry, pool, startVideoId: videoParam })
+                  open(entry, videoParam)
                   break
                 }
               } catch { /* nächste Playlist versuchen */ }

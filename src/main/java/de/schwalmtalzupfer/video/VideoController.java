@@ -25,9 +25,9 @@ public class VideoController {
     @Value("${youtube.api.key:}")
     private String youtubeApiKey;
 
-    // Cache: playlistId → (timestamp, items); TTL 1 Stunde
+    // Cache: playlistId → (timestamp, items); kurz, damit Aenderungen auf YouTube bald sichtbar sind
     private final ConcurrentHashMap<String, Object[]> playlistCache = new ConcurrentHashMap<>();
-    private static final long CACHE_TTL_MS = 60 * 60 * 1000L;
+    private static final long CACHE_TTL_MS = 5 * 60 * 1000L;
 
     /** Alle Videos abrufen - für alle angemeldeten Nutzer */
     @GetMapping
@@ -91,7 +91,7 @@ public class VideoController {
         return getPlaylistItems(playlistId);
     }
 
-    /** Playlist-Videos von YouTube abrufen (mit 1h Cache) */
+    /** Playlist-Videos von YouTube abrufen (mit 5 Minuten Cache) */
     public ResponseEntity<List<PlaylistItem>> getPlaylistItems(String playlistId) {
         // Cache prüfen
         Object[] cached = playlistCache.get(playlistId);
@@ -103,7 +103,6 @@ public class VideoController {
                 System.out.println("Cache hit for playlist: " + playlistId + " (" + cachedItems.size() + " items)");
                 return ResponseEntity.ok(cachedItems);
             }
-            playlistCache.remove(playlistId);
         }
 
         System.out.println("=== Playlist Request (cache miss) ===");
@@ -189,7 +188,10 @@ public class VideoController {
         } catch (Exception e) {
             System.err.println("ERROR fetching playlist: " + e.getMessage());
             e.printStackTrace();
-            return ResponseEntity.ok(new ArrayList<>());
+            // YouTube nicht erreichbar: lieber den alten Stand als eine leere Liste
+            @SuppressWarnings("unchecked")
+            List<PlaylistItem> stale = cached != null ? (List<PlaylistItem>) cached[1] : new ArrayList<>();
+            return ResponseEntity.ok(stale);
         }
     }
 
