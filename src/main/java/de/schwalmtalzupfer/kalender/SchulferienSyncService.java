@@ -27,6 +27,7 @@ public class SchulferienSyncService {
     private static final String API_URL_TEMPLATE = "https://ferien-api.de/api/v1/holidays/NW/%d";
 
     private final SchulferienRepository schulferienRepository;
+    private final VideowocheService videowocheService;
 
     /**
      * Holt die Ferien für das aktuelle und das nächste Jahr und legt sie an/aktualisiert sie.
@@ -39,6 +40,7 @@ public class SchulferienSyncService {
         int gesamt = 0;
         gesamt += syncJahr(aktuellesJahr);
         gesamt += syncJahr(aktuellesJahr + 1);
+        videowocheService.anlegen(); // neu geladene Winterferien
         return gesamt;
     }
 

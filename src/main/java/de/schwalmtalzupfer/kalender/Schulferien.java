@@ -40,6 +40,10 @@ public class Schulferien {
     @Column(nullable = false)
     private Integer jahr;
 
+    /** Merker: Videowoche nach diesen Ferien wurde schon in den Kalender eingetragen (siehe VideowocheService). */
+    @Column(name = "videowoche_angelegt")
+    private Boolean videowocheAngelegt;
+
     @Column(name = "synced_at", nullable = false)
     @Builder.Default
     private LocalDateTime syncedAt = LocalDateTime.now();
