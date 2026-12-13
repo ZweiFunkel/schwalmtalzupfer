@@ -1380,11 +1380,11 @@ function VideosPageInner() {
           <p className="mt-1 text-sm text-gray-500 dark:text-gray-400"><T value={"Konzerte & Auftritte der Schwalmtalzupfer"} /></p>
         </div>
         {isBoard(user) && (
-          <Link href="/admin?tab=videos"
+          <a href="/admin?tab=videos"
             className="flex items-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:border-green-500/40 hover:text-green-500 dark:hover:text-green-400 transition">
             <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-            </svg><T value={" Videos verwalten "} /></Link>
+            </svg><T value={" Videos verwalten "} /></a>
         )}
       </div>
 

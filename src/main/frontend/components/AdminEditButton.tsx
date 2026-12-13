@@ -1,6 +1,5 @@
 'use client'
 import { T } from '@/lib/i18n/LanguageProvider'
-import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { isAdmin, useAuth } from '@/lib/auth'
 
@@ -28,9 +27,11 @@ export default function AdminEditButton() {
   const link = isAdmin(user) ? target(pathname ?? '/') : null
   if (!link) return null
   return (
-    <Link href={link.href}
+    // bewusst <a>: der Admin liest ?tab=/?page= beim ersten Rendern, beim Wechsel per <Link> steht
+    // dort noch die alte Adresse und man landet im zuletzt benutzten Reiter
+    <a href={link.href}
       className="absolute right-4 top-3 z-30 rounded-lg border border-gray-200 dark:border-white/10 bg-white/90 dark:bg-slate-900/90 px-3 py-1.5 text-xs text-gray-600 dark:text-gray-300 shadow-sm hover:border-green-500/40 hover:text-green-500 transition">
       ✏️ <T value={link.label} />
-    </Link>
+    </a>
   )
 }
