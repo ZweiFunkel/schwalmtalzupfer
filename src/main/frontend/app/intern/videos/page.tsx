@@ -704,7 +704,8 @@ function WatchArea({
   // Eingeklappte Playlist blendet "Weitere Videos" mit aus (statt sie weiter
   // stehen zu lassen) - dadurch braucht die Spalte auch keine feste 360px-
   // Breite mehr, sondern schrumpft komplett auf reinen Icon-Platzbedarf.
-  const railNarrow = playlistFullyCollapsed
+  // Im Kinomodus liegt die Leiste unter dem Player: dort die beschriftete Zeile zeigen, das blosse Icon ginge unter.
+  const railNarrow = playlistFullyCollapsed && !theaterMode
 
   const sideRail = (isPlaylist || hasRelated) && !mini && (
     <div className={theaterMode
