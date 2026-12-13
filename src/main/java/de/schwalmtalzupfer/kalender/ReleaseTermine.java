@@ -35,7 +35,9 @@ public class ReleaseTermine {
 
     private void videos(List<Map<String, Object>> ergebnis, LocalDate von, LocalDate bis) {
         for (Video v : videoRepository.findAllByOrderByPositionAscTitleAsc()) {
-            if (v.getYoutubeId() == null || v.getYoutubeId().isBlank()) continue;
+            boolean ohneLink = v.getYoutubeId() == null || v.getYoutubeId().isBlank();
+            // Terminierte Videos stehen auch ohne Link schon im Kalender (Teaser wie auf der Videoseite)
+            if (ohneLink && (v.getReleaseAt() == null || v.getReleaseAt().isBefore(LocalDateTime.now(BERLIN)))) continue;
             LocalDateTime stamp = v.getReleaseAt() != null ? v.getReleaseAt() : v.getCreatedAt();
             if (stamp == null) continue;
             LocalDate tag = stamp.toLocalDate();
@@ -45,7 +47,9 @@ public class ReleaseTermine {
             String link = !frei ? "/intern/videos"
                     : "PLAYLIST".equals(v.getType()) ? SearchController.playlistHref(v)
                     : "/intern/videos?video=" + v.getYoutubeId();
-            ergebnis.add(eintrag("release-video-" + v.getId(), (frei ? "Neues Video: " : "Demnächst: ") + v.getTitle(), tag, link));
+            Map<String, Object> eintrag = eintrag("release-video-" + v.getId(), (frei ? "Neues Video: " : "Demnächst: ") + v.getTitle(), tag, link);
+            if (!frei) eintrag.put("uhrzeitVon", stamp.toLocalTime().withSecond(0).withNano(0).toString());
+            ergebnis.add(eintrag);
         }
     }
 
