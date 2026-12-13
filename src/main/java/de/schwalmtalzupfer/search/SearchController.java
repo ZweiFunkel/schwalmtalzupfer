@@ -84,7 +84,7 @@ public class SearchController {
         return Normalizer.normalize(value.toLowerCase(Locale.ROOT).replace("ß", "ss"), Normalizer.Form.NFD).replaceAll("\\p{M}", "").replaceAll("\\s+", " ");
     }
     /** Gleicher Link wie beim Durchklicken im Archiv (siehe frontend/lib/videoLinks.ts). */
-    static String playlistHref(Video v) {
+    public static String playlistHref(Video v) {
         String selection = null;
         if ("WEITERE".equals(v.getCategory())) {
             if (v.getSubcategory() != null && !v.getSubcategory().isBlank()) selection = "WEITERE__" + encodePart(v.getSubcategory());

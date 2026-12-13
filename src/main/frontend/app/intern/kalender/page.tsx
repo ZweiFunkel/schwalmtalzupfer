@@ -28,6 +28,8 @@ interface KalenderTermin {
   gitarrengruppeId: string | null
   istUnterricht: boolean
   generiert: boolean
+  /** Nur bei Veroeffentlichungen (Videos, Bilder) */
+  link?: string
 }
 
 type ViewMode = 'monat' | 'woche' | 'tag'
@@ -158,6 +160,12 @@ function EventDetailModal({ event, onClose }: { event: KalenderTermin; onClose: 
             <p className="mt-1 whitespace-pre-line text-gray-500 dark:text-gray-400">{event.beschreibung}</p>
           )}
         </div>
+
+        {event.link && (
+          <a href={event.link} className="mt-4 inline-flex rounded-full bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-500 transition">
+            <T value="Ansehen" /> →
+          </a>
+        )}
 
         {event.abgesagt && (
           <div className="mt-4 rounded-lg border border-red-200 dark:border-red-500/20 bg-red-50 dark:bg-red-900/20 px-3 py-2 text-sm text-red-600 dark:text-red-400">

@@ -293,6 +293,8 @@ export default function KalenderTab() {
 
   // ── Gruppierung nach Monat für die Agenda-Ansicht ─────────────────────────
   const filtered = termine
+    // Veroeffentlichungen werden berechnet, hier gibt es nichts zu bearbeiten
+    .filter(t => !t.id.startsWith('release-'))
     .filter(t => filter === 'alle' || t.kategorie === filter)
     .slice()
     .sort((a, b) => {

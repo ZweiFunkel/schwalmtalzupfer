@@ -38,6 +38,7 @@ public class KalenderTerminController {
     private final MemberRepository memberRepository;
     private final KalenderCalendarService calendarService;
     private final GruppenHistorieService gruppenHistorieService;
+    private final ReleaseTermine releaseTermine;
 
     /**
      * Kombinierter Kalender für [von, bis]: manuelle Termine + automatisch expandierte
@@ -59,10 +60,13 @@ public class KalenderTerminController {
                 .map(Gitarrengruppe::getId)
                 .orElse(null);
 
-        return calendarService.combinedCalendar(range[0], range[1]).stream()
+        List<Map<String, Object>> ergebnis = new java.util.ArrayList<>(calendarService.combinedCalendar(range[0], range[1]).stream()
                 .filter(e -> sichtAlles || !e.istUnterricht() || Objects.equals(e.gitarrengruppeId(), eigeneGruppe))
                 .map(calendarService::toDto)
-                .toList();
+                .toList());
+        ergebnis.addAll(releaseTermine.zwischen(range[0], range[1]));
+        ergebnis.sort(java.util.Comparator.comparing((Map<String, Object> m) -> (String) m.get("startDatum")));
+        return ergebnis;
     }
 
     @PostMapping("/termine")
