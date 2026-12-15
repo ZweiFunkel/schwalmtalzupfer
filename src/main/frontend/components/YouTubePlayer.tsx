@@ -187,8 +187,9 @@ export default function YouTubePlayer({
         return
       }
       try {
-        playerRef.current.loadVideoById(videoId)
-        if (!autoplay) playerRef.current.pauseVideo?.()
+        // cue laedt nur, load spielt sofort ab
+        if (autoplay) playerRef.current.loadVideoById(videoId)
+        else playerRef.current.cueVideoById(videoId)
       } catch (e) {
         console.error('Fehler beim Laden des Videos in den bestehenden Player:', e)
       }

@@ -237,8 +237,7 @@ function WatchArea({
   const slotRef = React.useRef<HTMLDivElement>(null)
   const sentinelRef = React.useRef<HTMLDivElement>(null)
   const slotHeightRef = React.useRef(0)
-  const pipStateRef = React.useRef<{ pip: string; t: number } | null>(null)
-  const pendingSeekRef = React.useRef<number | null>(null)
+  const pipStateRef = React.useRef<{ pip: string; t: number; playing: boolean } | null>(null)
   const dragStateRef = React.useRef<{ startX: number; startY: number; startLeft: number; startTop: number } | null>(null)
   const pipWindowRef = React.useRef<Window | null>(null)
   const playerRef = React.useRef<any>(null)
@@ -362,19 +361,21 @@ function WatchArea({
       playerRef.current?.pauseVideo?.()
       setSystemPipActive(true)
       pipWindow.addEventListener('message', (e: MessageEvent) => {
-        if (e.origin === window.location.origin && e.data?.pip) pipStateRef.current = e.data
+        if (e.origin !== window.location.origin || !e.data?.pip) return
+        pipStateRef.current = e.data
+        // Titel, Liste und der (angehaltene) Player hier laufen mit
+        setAutoplay(false)
+        setCurrentVideoId(e.data.pip)
       })
       pipWindow.addEventListener('pagehide', () => {
         pipWindowRef.current = null
         setSystemPipActive(false)
+        // An derselben Stelle weiter, angehalten nur, wenn es dort angehalten war
         const state = pipStateRef.current
         if (!state) return
-        pendingSeekRef.current = state.t
-        setAutoplay(false)
-        setCurrentVideoId(prev => {
-          if (prev === state.pip) { playerRef.current?.seekTo?.(state.t, true); pendingSeekRef.current = null }
-          return state.pip
-        })
+        playerRef.current?.seekTo?.(state.t, true)
+        if (state.playing) playerRef.current?.playVideo?.()
+        else playerRef.current?.pauseVideo?.()
       })
     } catch (e) {
       console.error('Bild-in-Bild konnte nicht geöffnet werden:', e)
@@ -445,11 +446,6 @@ function WatchArea({
   // Im Kinomodus liegt die Leiste unter dem Player: dort die beschriftete Zeile zeigen, das blosse Icon ginge unter.
   function handleStateChange(e: { data: number }) {
     if (e.data === 1) setStarted(true)
-    // Nach Bild-in-Bild: beim neu geladenen Lied an dieselbe Stelle springen
-    if (pendingSeekRef.current !== null && (e.data === 1 || e.data === 2 || e.data === 5)) {
-      playerRef.current?.seekTo?.(pendingSeekRef.current, true)
-      pendingSeekRef.current = null
-    }
   }
 
   const railNarrow = playlistCollapsed && !theaterMode
