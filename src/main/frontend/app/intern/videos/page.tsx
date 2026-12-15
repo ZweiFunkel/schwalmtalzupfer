@@ -9,7 +9,6 @@ import Link from 'next/link'
 import YouTubePlayer from '@/components/YouTubePlayer'
 
 const API_BASE = getApiBase()
-const SIDEBAR_COLLAPSED_KEY = 'stz-videos-sidebar-collapsed'
 const PLAYLIST_COLLAPSED_KEY = 'stz-videos-playlist-collapsed'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -30,6 +29,7 @@ interface VideoEntry {
   releaseAt?: string | null
   /** false = Teaser: Server liefert weder Link noch Titelbild */
   released?: boolean
+  createdAt?: string | null
 }
 
 interface PlaylistItem {
@@ -55,44 +55,11 @@ function decodeSelection(p: string | null): Selection | null {
   return null
 }
 
-// ─── Nav structure ────────────────────────────────────────────────────────────
+// ─── Reihenfolge ──────────────────────────────────────────────────────────────
 
 const DAYS_ORDER = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag']
-
-// Zeitabschnitte sind Freitext, daher keine natürliche Reihenfolge - bekannte
-// Begriffe werden chronologisch sortiert, unbekannte landen danach alphabetisch
-// (statt z.B. "Abend" vor "Morgen" durch zufällige DB-Reihenfolge).
+// Zeitabschnitte sind Freitext: bekannte Begriffe chronologisch, unbekannte danach
 const TIME_SLOT_ORDER = ['Morgen', 'Vormittag', 'Mittag', 'Nachmittag', 'Abend', 'Nacht']
-
-function sortSlots(slots: string[]): string[] {
-  return [...slots].sort((a, b) => {
-    const ia = TIME_SLOT_ORDER.indexOf(a)
-    const ib = TIME_SLOT_ORDER.indexOf(b)
-    if (ia !== -1 || ib !== -1) return (ia === -1 ? TIME_SLOT_ORDER.length : ia) - (ib === -1 ? TIME_SLOT_ORDER.length : ib)
-    return a.localeCompare(b)
-  })
-}
-
-interface KonzertNavYear { year: string; days: string[] }
-interface NavStructure { sommer: KonzertNavYear[]; winter: KonzertNavYear[]; weitere: string[] }
-
-function buildNav(videos: VideoEntry[]): NavStructure {
-  function konzertYears(cat: 'SOMMER' | 'WINTER'): KonzertNavYear[] {
-    const catVids = videos.filter(v => v.category === cat)
-    const years = [...new Set(catVids.map(v => v.year).filter(Boolean) as string[])].sort((a, b) => b.localeCompare(a))
-    return years.map(year => ({
-      year,
-      days: DAYS_ORDER.filter(d => catVids.some(v => v.year === year && v.day === d)),
-    }))
-  }
-  return {
-    sommer: konzertYears('SOMMER'),
-    winter: konzertYears('WINTER'),
-    weitere: [...new Set(
-      videos.filter(v => v.category === 'WEITERE').map(v => v.subcategory).filter(Boolean) as string[]
-    )],
-  }
-}
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -141,47 +108,6 @@ function LockedCard({ video }: { video: VideoEntry }) {
 function thumbnailFor(v: VideoEntry): string | null {
   if (v.released === false) return null
   return v.thumbnailUrl || (v.type === 'VIDEO' ? `https://img.youtube.com/vi/${v.youtubeId}/hqdefault.jpg` : null)
-}
-
-function parseTags(tags: string | null): string[] {
-  if (!tags) return []
-  try { return JSON.parse(tags) } catch { return [] }
-}
-
-function extractYear(tags: string | null): string | null {
-  return parseTags(tags).find(t => /^\d{4}$/.test(t)) ?? null
-}
-
-function selectionLabel(sel: Selection | null): string {
-  if (!sel) return 'Auswahl'
-  if (sel.cat === 'WEITERE') return sel.sub
-  const base = sel.cat === 'SOMMER' ? 'Sommerkonzert' : 'Winterkonzert'
-  let label = `${base} ${sel.year}`
-  if (sel.day) label += ` - ${sel.day}`
-  if (sel.slot) label += ` (${sel.slot})`
-  return label
-}
-
-function isSel(sel: Selection | null, item: Selection): boolean {
-  if (!sel || sel.cat !== item.cat) return false
-  if (sel.cat === 'WEITERE' && item.cat === 'WEITERE') return sel.sub === item.sub
-  if (sel.cat !== 'WEITERE' && item.cat !== 'WEITERE') return sel.year === item.year && sel.day === item.day && sel.slot === item.slot
-  return false
-}
-
-// Videos für eine Auswahl, in derselben Reihenfolge wie in Konzert-/Weitere-Content
-// gezeigt (Backend liefert bereits nach position/title sortiert). Wird sowohl für
-// die Anzeige als auch fürs automatische Öffnen des ersten Videos genutzt (wie bei
-// YouTube: Playlist auswählen → erstes Video spielt sofort, Rest steht rechts).
-function videosForSelection(videos: VideoEntry[], sel: Selection): VideoEntry[] {
-  if (sel.cat === 'WEITERE') {
-    return videos
-      .filter(v => v.category === 'WEITERE' && v.subcategory === sel.sub)
-      .sort((a, b) => a.position - b.position)
-  }
-  return videos.filter(v => v.category === sel.cat && v.year === sel.year
-    && (sel.day ? v.day === sel.day : true)
-    && (sel.slot ? v.subcategory === sel.slot : true))
 }
 
 // ─── Icons (klein gehalten, wiederverwendet) ─────────────────────────────────
@@ -252,237 +178,11 @@ function LinkIcon({ className = 'h-4 w-4' }: { className?: string }) {
   )
 }
 
-// Pfeil für Ein-/Ausblenden-Umschalter (Archiv-Seitenleiste, Playlist-Panel):
-// zeigt standardmäßig nach links (zugeklappt-Richtung), dreht sich beim
-// Umschalten sanft um 180°.
-function CollapseArrowIcon({ collapsed, className = 'h-4 w-4' }: { collapsed: boolean; className?: string }) {
+function ChevronIcon({ open, className = 'h-3.5 w-3.5' }: { open: boolean; className?: string }) {
   return (
-    <svg className={`${className} shrink-0 transition-transform duration-300 ${collapsed ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
+    <svg className={`${className} shrink-0 transition-transform duration-150 ${open ? 'rotate-90' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
     </svg>
-  )
-}
-
-// ─── Video Card (Grid-Kachel im YouTube-Stil) ────────────────────────────────
-
-function VideoCard({ video, onOpen }: { video: VideoEntry; onOpen: (v: VideoEntry) => void }) {
-  if (video.released === false) return <LockedCard video={video} />
-  const thumbnailUrl = thumbnailFor(video)
-  const isPlaylist = video.type === 'PLAYLIST'
-
-  return (
-    <div className="group cursor-pointer" onClick={() => onOpen(video)}>
-      <div className="relative">
-        {/* Gestapelter Karten-Effekt für Playlists */}
-        {isPlaylist && (
-          <>
-            <div className="absolute inset-0 translate-x-2.5 translate-y-2.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-200 dark:bg-slate-800" aria-hidden />
-            <div className="absolute inset-0 translate-x-1.5 translate-y-1.5 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-100 dark:bg-slate-800/80" aria-hidden />
-          </>
-        )}
-        <div className="relative aspect-video overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-gray-100 dark:bg-slate-800 shadow-md">
-          {thumbnailUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <L as="img" src={thumbnailUrl} alt={video.title} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
-          ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-gray-100 to-gray-200 dark:from-slate-800 dark:to-slate-900">
-              <PlaylistIcon className="h-8 w-8 text-gray-400 dark:text-slate-600" />
-              <span className="text-xs font-medium text-gray-400 dark:text-slate-500"><T value={"Playlist"} /></span>
-            </div>
-          )}
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/10 transition-all duration-200 group-hover:bg-black/50">
-            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 shadow-2xl transition-all duration-200 scale-90 opacity-70 group-hover:scale-100 group-hover:opacity-100">
-              <PlayIcon className="h-6 w-6 text-white" />
-            </div>
-          </div>
-          {isPlaylist && (
-            <div className="absolute bottom-2 right-2 flex items-center gap-1 rounded bg-black/80 px-2 py-1 text-xs font-medium text-white">
-              <PlaylistIcon className="h-3 w-3" /><T value={" Playlist "} /></div>
-          )}
-        </div>
-      </div>
-      <div className="flex items-start justify-between gap-2 px-0.5 pt-3">
-        <p className="text-sm font-medium text-gray-700 dark:text-gray-200 line-clamp-2 group-hover:text-gray-900 dark:group-hover:text-white transition">
-          {video.title}
-        </p>
-        <L as="a"
-          href={ytUrl(video)}
-          target="_blank"
-          rel="noopener noreferrer"
-          title="Direkt auf YouTube"
-          className="shrink-0 rounded-lg p-1.5 -mt-1 text-gray-400 dark:text-gray-500 hover:text-red-500 dark:hover:text-red-400 transition"
-          onClick={e => e.stopPropagation()}
-        >
-          <YouTubeIcon />
-        </L>
-      </div>
-    </div>
-  )
-}
-
-// ─── Grid & Playlist-Shelf (YouTube-artige Sektionen) ────────────────────────
-
-function VideoGrid({ videos, onOpen }: { videos: VideoEntry[]; onOpen: (v: VideoEntry) => void }) {
-  return (
-    <div className="grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
-      {videos.map(v => <VideoCard key={v.id} video={v} onOpen={onOpen} />)}
-    </div>
-  )
-}
-
-// Zeigt den Inhalt einer Playlist direkt als Grid (lädt selbst über die
-// Playlist-API), statt nur eine Karte zu zeigen, die man erst anklicken muss,
-// um die enthaltenen Videos überhaupt zu sehen - wie YouTubes eigene
-// Playlist-Seite: man sieht sofort, was drin ist, und wählt gezielt aus.
-function InlinePlaylistItems({ playlist, onOpen }: {
-  playlist: VideoEntry
-  onOpen: (v: VideoEntry, startVideoId?: string) => void
-}) {
-  const [items, setItems] = useState<PlaylistItem[] | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    setItems(null)
-    fetch(`${API_BASE}/api/intern/videos/playlist/${playlist.youtubeId}`, { credentials: 'include' })
-      .then(r => r.ok ? r.json() : [])
-      .then((data: PlaylistItem[]) => { if (!cancelled) setItems(data) })
-      .catch(() => { if (!cancelled) setItems([]) })
-    return () => { cancelled = true }
-  }, [playlist.youtubeId])
-
-  return (
-    <div className="mb-8">
-      <div className="mb-3 flex items-center gap-2">
-        <PlaylistIcon className="h-4 w-4 text-gray-400 dark:text-gray-500" />
-        <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500">{playlist.title}</h3>
-        {items && <span className="text-xs text-gray-400 dark:text-gray-500">· {items.length}<T value={" Videos"} /></span>}
-      </div>
-      {items === null ? (
-        <div className="grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
-          {[1, 2, 3].map(i => <div key={i} className="aspect-video animate-pulse rounded-xl bg-gray-100 dark:bg-slate-800" />)}
-        </div>
-      ) : items.length === 0 ? (
-        <p className="text-sm text-gray-400 dark:text-gray-500"><T value={"Keine Videos in dieser Playlist gefunden."} /></p>
-      ) : (
-        <div className="grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
-          {items.map(item => (
-            <div key={item.videoId} className="group cursor-pointer" onClick={() => onOpen(playlist, item.videoId)}>
-              <div className="relative aspect-video overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-gray-100 dark:bg-slate-800 shadow-md">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <L as="img" src={item.thumbnail} alt={item.title} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/10 transition-all duration-200 group-hover:bg-black/50">
-                  <div className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 shadow-2xl transition-all duration-200 scale-90 opacity-70 group-hover:scale-100 group-hover:opacity-100">
-                    <PlayIcon className="h-6 w-6 text-white" />
-                  </div>
-                </div>
-              </div>
-              <p className="px-0.5 pt-3 text-sm font-medium text-gray-700 dark:text-gray-200 line-clamp-2 group-hover:text-gray-900 dark:group-hover:text-white transition">
-                {item.title}
-              </p>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
-
-// Kachel für einen Tag (z.B. "Freitag") auf der Tage-Übersicht einer
-// Konzertreihe: zeigt das erste Video der Tages-Playlist als Titelbild
-// (manuelles thumbnailUrl hat Vorrang), Klick springt zur Playlist des Tages.
-function DayCard({ day, entries, onSelect }: { day: string; entries: VideoEntry[]; onSelect: () => void }) {
-  const representative = entries.find(v => v.type === 'PLAYLIST') ?? entries[0]
-  const manualThumb = thumbnailFor(representative)
-  const [items, setItems] = useState<PlaylistItem[] | null>(null)
-
-  const locked = representative.released === false
-  useEffect(() => {
-    if (representative.type !== 'PLAYLIST' || locked) return
-    let cancelled = false
-    fetch(`${API_BASE}/api/intern/videos/playlist/${representative.youtubeId}`, { credentials: 'include' })
-      .then(r => r.ok ? r.json() : [])
-      .then((data: PlaylistItem[]) => { if (!cancelled) setItems(data) })
-      .catch(() => { if (!cancelled) setItems([]) })
-    return () => { cancelled = true }
-  }, [representative, locked])
-
-  const thumb = locked ? null : (manualThumb ?? items?.[0]?.thumbnail ?? null)
-  const count = representative.type === 'PLAYLIST' ? items?.length : entries.length
-
-  return (
-    <button onClick={onSelect} className="group text-left">
-      <div className="relative aspect-video overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-gray-100 dark:bg-slate-800 shadow-md">
-        {thumb ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <L as="img" src={thumb} alt={day} className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
-        ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center gap-2 bg-gradient-to-br from-gray-100 to-gray-200 dark:from-slate-800 dark:to-slate-900">
-            <PlaylistIcon className="h-8 w-8 text-gray-400 dark:text-slate-600" />
-          </div>
-        )}
-        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/10 transition-all duration-200 group-hover:bg-black/50">
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-red-600 shadow-2xl transition-all duration-200 scale-90 opacity-70 group-hover:scale-100 group-hover:opacity-100">
-            <PlayIcon className="h-6 w-6 text-white" />
-          </div>
-        </div>
-      </div>
-      <div className="px-0.5 pt-3">
-        <p className="text-base font-semibold text-gray-800 dark:text-white transition group-hover:text-gray-900 dark:group-hover:text-white"><T value={day} /></p>
-        {locked && <p className="text-xs text-amber-600 dark:text-amber-400">⏳ <T value={releaseLabel(representative)} /></p>}
-        {entries.filter(e => e !== representative && e.released === false).map(e => (
-          <p key={e.id} className="text-xs text-amber-600 dark:text-amber-400">⏳ <T value={e.title} /> - <T value={releaseLabel(e)} /></p>
-        ))}
-        {entries.some(e => isFresh(e)) && <p className="text-xs font-semibold text-green-600 dark:text-green-400">🆕 <T value={"Neu"} /></p>}
-        {!locked && count != null && <p className="text-xs text-gray-400 dark:text-gray-500">{count} <T value={count === 1 ? 'Video' : 'Videos'} /></p>}
-      </div>
-    </button>
-  )
-}
-
-// Kachel-Übersicht statt geflatteter Videoliste, wenn eine Ebene (Tage eines
-// Jahres, oder Zeitabschnitte innerhalb eines Tages wie Sonntag Morgen/Abend)
-// mehrere Kinder hat und noch keins ausgewählt ist - wie bei YouTube: erst die
-// Playlist wählen, dann die enthaltenen Videos. `groupBy` legt fest, welches
-// Feld die Ebene bildet (v.day für Tage, v.subcategory für Zeitabschnitte).
-function DayPickerGrid({ videos, keys, groupBy, onSelect }: {
-  videos: VideoEntry[]; keys: string[]; groupBy: (v: VideoEntry) => string | null; onSelect: (key: string) => void
-}) {
-  return (
-    <div className="grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
-      {keys.map(key => {
-        const entries = videos.filter(v => groupBy(v) === key).sort((a, b) => a.position - b.position)
-        if (entries.length === 0) return null
-        return <DayCard key={key} day={key} entries={entries} onSelect={() => onSelect(key)} />
-      })}
-    </div>
-  )
-}
-
-function SplitVideos({ items, onOpen }: { items: VideoEntry[]; onOpen: (v: VideoEntry, startVideoId?: string) => void }) {
-  const playlists = items.filter(v => v.type === 'PLAYLIST')
-  const singles = items.filter(v => v.type === 'VIDEO')
-  return (
-    <div>
-      {playlists.filter(p => p.released === false).length > 0 && (
-        <div className="mb-8 grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
-          {playlists.filter(p => p.released === false).map(p => <LockedCard key={p.id} video={p} />)}
-        </div>
-      )}
-      {playlists.filter(p => p.released !== false).map(p => <InlinePlaylistItems key={p.id} playlist={p} onOpen={onOpen} />)}
-      {singles.length > 0 && (
-        <>
-          {playlists.length > 0 && (
-            <div className="mb-3 flex items-center gap-2">
-              <svg className="h-4 w-4 text-gray-400 dark:text-gray-500" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z" />
-              </svg>
-              <h3 className="text-xs font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500"><T value={"Videos"} /></h3>
-            </div>
-          )}
-          <VideoGrid videos={singles} onOpen={onOpen} />
-        </>
-      )}
-    </div>
   )
 }
 
@@ -516,10 +216,9 @@ declare global {
 }
 
 function WatchArea({
-  initialVideo, pool, onClose, theaterMode, onTheaterModeChange, initialPlaylistVideoId, selectionParam,
+  video: activeVideo, onClose, theaterMode, onTheaterModeChange, initialPlaylistVideoId, selectionParam, initialAutoplay, below,
 }: {
-  initialVideo: VideoEntry
-  pool: VideoEntry[]
+  video: VideoEntry
   onClose: () => void
   theaterMode: boolean
   onTheaterModeChange: (v: boolean) => void
@@ -529,6 +228,10 @@ function WatchArea({
   initialPlaylistVideoId?: string
   /** Kodierte aktuelle Auswahl (wie im v=-Parameter), für den "Link kopieren"-Button. */
   selectionParam: string
+  /** Nur bei gezielten Links/Treffern sofort abspielen */
+  initialAutoplay: boolean
+  /** Tage-Auswahl unter dem Player */
+  below?: React.ReactNode
 }) {
   const wrapperRef = React.useRef<HTMLDivElement>(null)
   const placeholderParentRef = React.useRef<HTMLDivElement>(null)
@@ -536,9 +239,10 @@ function WatchArea({
   const lastHeightRef = React.useRef(0)
   const dragStateRef = React.useRef<{ startX: number; startY: number; startLeft: number; startTop: number } | null>(null)
   const pipWindowRef = React.useRef<Window | null>(null)
-  const [activeVideo, setActiveVideo] = useState(initialVideo)
+  const playerRef = React.useRef<any>(null)
+  const [autoplay, setAutoplay] = useState(initialAutoplay)
   const [playlistItems, setPlaylistItems] = useState<PlaylistItem[]>([])
-  const [playlistLoading, setPlaylistLoading] = useState(initialVideo.type === 'PLAYLIST')
+  const [playlistLoading, setPlaylistLoading] = useState(activeVideo.type === 'PLAYLIST')
   const [currentVideoId, setCurrentVideoId] = useState(activeVideo.type === 'VIDEO' ? activeVideo.youtubeId : '')
   const [manualMiniOpen, setManualMiniOpen] = useState(false)
   const [miniPos, setMiniPos] = useState<{ left: number; top: number } | null>(null)
@@ -601,8 +305,16 @@ function WatchArea({
     dragStateRef.current = null
   }
 
-  // Beim Oeffnen zum Player springen: sonst bleibt man an der alten Stelle (auf dem Handy beim Footer)
-  useEffect(() => { sentinelRef.current?.scrollIntoView({ block: 'start' }) }, [])
+  // Beim Wechsel des Konzerts das Extra-Fenster mit schliessen, sonst laeuft es verwaist weiter
+  useEffect(() => () => { pipWindowRef.current?.close() }, [])
+
+  // Schmale Ansicht: die Liste steht unter dem Player, also wieder nach oben
+  function playSong(videoId: string) {
+    setAutoplay(true)
+    setCurrentVideoId(videoId)
+    if (videoId === currentVideoId) playerRef.current?.playVideo?.()
+    if (window.innerWidth < 1024) sentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
 
   function expandFromMini() {
     setManualMiniOpen(false)
@@ -697,20 +409,11 @@ function WatchArea({
     }
   }
 
-  function switchTo(v: VideoEntry) {
-    setActiveVideo(v)
-  }
-
-  const related = pool.filter(v => v.id !== activeVideo.id)
-  const playlistFullyCollapsed = isPlaylist && playlistCollapsed
-  const hasRelated = related.length > 0 && !playlistFullyCollapsed
-  // Eingeklappte Playlist blendet "Weitere Videos" mit aus (statt sie weiter
-  // stehen zu lassen) - dadurch braucht die Spalte auch keine feste 360px-
-  // Breite mehr, sondern schrumpft komplett auf reinen Icon-Platzbedarf.
+  // Eingeklappte Playlist: die Spalte schrumpft auf reinen Icon-Platzbedarf.
   // Im Kinomodus liegt die Leiste unter dem Player: dort die beschriftete Zeile zeigen, das blosse Icon ginge unter.
-  const railNarrow = playlistFullyCollapsed && !theaterMode
+  const railNarrow = playlistCollapsed && !theaterMode
 
-  const sideRail = (isPlaylist || hasRelated) && !mini && (
+  const sideRail = isPlaylist && !mini && (
     <div className={theaterMode
       ? 'flex flex-col gap-6'
       // lg:w-14/lg:w-[360px] + transition-[width]: die Spalte animiert selbst
@@ -720,7 +423,7 @@ function WatchArea({
       // nichts sichtbar aus dem Rahmen.
       : `flex max-h-[calc(100vh-8rem)] flex-col gap-6 overflow-y-auto overflow-x-hidden lg:sticky lg:top-24 lg:shrink-0 transition-[width] duration-300 ease-in-out ${railNarrow ? 'lg:w-14' : 'lg:w-[360px]'}`
     }>
-      {isPlaylist && (
+      {(
         railNarrow ? (
           <div className="flex justify-center">
             <L as="button"
@@ -733,6 +436,14 @@ function WatchArea({
           </div>
         ) : (
           <div>
+            {playlistItems.length > 1 && (
+              <button
+                onClick={() => playSong(playlistItems[0].videoId)}
+                className="mb-3 flex w-full items-center justify-center gap-2 rounded-xl bg-green-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-green-500"
+              >
+                <PlayIcon className="h-4 w-4" /><T value={"Ganzes Konzert abspielen"} />
+              </button>
+            )}
             <L as="button"
               onClick={() => setPlaylistCollapsed(v => !v)}
               title={playlistCollapsed ? 'Playlist einblenden' : 'Playlist ausblenden'}
@@ -755,11 +466,7 @@ function WatchArea({
                   ) : playlistItems.map((item, idx) => (
                     <button
                       key={item.videoId}
-                      onClick={() => {
-                        setCurrentVideoId(item.videoId)
-                        // schmale Ansicht: die Liste steht unter dem Player, also wieder nach oben
-                        if (window.innerWidth < 1024) sentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-                      }}
+                      onClick={() => playSong(item.videoId)}
                       className={`flex gap-2 rounded-lg p-2 text-left transition ${
                         currentVideoId === item.videoId
                           ? 'bg-green-600 text-white'
@@ -773,7 +480,7 @@ function WatchArea({
                           <span className="text-[10px] font-bold text-white">{idx + 1}</span>
                         </div>
                       </div>
-                      <p className="min-w-0 flex-1 line-clamp-2 text-xs font-medium">{item.title}</p>
+                      <p className="min-w-0 flex-1 line-clamp-2 text-xs font-medium">{shortTitle(item.title)}</p>
                     </button>
                   ))}
                 </div>
@@ -783,34 +490,6 @@ function WatchArea({
         )
       )}
 
-      {hasRelated && (
-        <div>
-          <span className="mb-3 block text-sm font-semibold text-gray-700 dark:text-gray-200"><T value={"Weitere Videos"} /></span>
-          <div className="flex flex-col gap-3">
-            {related.map(v => {
-              const thumb = thumbnailFor(v)
-              return (
-                <button key={v.id} onClick={() => switchTo(v)} className="group flex gap-2 text-left">
-                  <div className="relative aspect-video w-36 shrink-0 overflow-hidden rounded-lg bg-gray-200 dark:bg-slate-800">
-                    {thumb ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <L as="img" src={thumb} alt="" className="h-full w-full object-cover transition group-hover:scale-105" />
-                    ) : (
-                      <div className="flex h-full w-full items-center justify-center">
-                        <PlaylistIcon className="h-6 w-6 text-gray-400 dark:text-slate-600" />
-                      </div>
-                    )}
-                    {v.type === 'PLAYLIST' && (
-                      <div className="absolute bottom-1 right-1 rounded bg-black/80 px-1.5 py-0.5 text-[10px] font-medium text-white"><T value={" Playlist "} /></div>
-                    )}
-                  </div>
-                  <p className="min-w-0 flex-1 line-clamp-3 text-xs font-medium text-gray-700 dark:text-gray-200">{v.title}</p>
-                </button>
-              )
-            })}
-          </div>
-        </div>
-      )}
     </div>
   )
 
@@ -827,7 +506,7 @@ function WatchArea({
           ref={wrapperRef}
           className={mini
             ? 'fixed z-50 w-72 select-none rounded-xl bg-black shadow-2xl ring-1 ring-black/20 sm:w-80'
-            : `mx-auto max-w-5xl lg:mx-0 lg:max-w-none flex flex-col gap-6 transition-all duration-300 ${theaterMode ? '' : 'lg:flex-row'}`
+            : `mx-auto max-w-5xl ${isPlaylist || theaterMode ? 'lg:mx-0 lg:max-w-none' : ''} flex flex-col gap-6 transition-all duration-300 ${theaterMode ? '' : 'lg:flex-row'}`
           }
           style={mini ? (miniPos ? { left: miniPos.left, top: miniPos.top } : { right: 16, bottom: 16 }) : undefined}
         >
@@ -877,8 +556,9 @@ function WatchArea({
               videoId={currentVideoId}
               title={currentTitle}
               thumbnailUrl={currentThumb}
-              autoplay
-              onEnded={handleEnded}
+              autoplay={autoplay}
+              onReady={p => { playerRef.current = p }}
+              onEnded={() => { setAutoplay(true); handleEnded() }}
               className="absolute inset-0 h-full w-full"
             />
           ) : (
@@ -893,7 +573,7 @@ function WatchArea({
             {/* Titel + Normal/Theater/Mini-Steuerung */}
             <div className="mt-3 flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <h2 className="text-lg font-semibold text-gray-900 dark:text-white line-clamp-2">{currentTitle}</h2>
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white line-clamp-2">{isPlaylist ? shortTitle(currentTitle) : currentTitle}</h2>
                 {isPlaylist && (
                   <p className="mt-0.5 text-sm text-gray-500 dark:text-gray-400"><T value={"Playlist · "} />{activeVideo.title}</p>
                 )}
@@ -954,6 +634,7 @@ function WatchArea({
                 </L>
               </div>
             </div>
+            {below}
           </>
         )}
         </div>
@@ -965,320 +646,265 @@ function WatchArea({
   )
 }
 
-// ─── Empty state ──────────────────────────────────────────────────────────────
+// ─── Konzerte gruppieren ──────────────────────────────────────────────────────
 
-function EmptyVideos({ label }: { label: string }) {
+interface Group {
+  key: string
+  cat: VideoEntry['category']
+  year: string | null
+  name: string
+  entries: VideoEntry[]
+}
+
+function groupKey(v: VideoEntry): string | null {
+  if (v.category === 'WEITERE') return v.subcategory ? `WEITERE__${v.subcategory}` : null
+  return v.year ? `${v.category}__${v.year}` : null
+}
+
+function selectionKey(sel: Selection): string {
+  return sel.cat === 'WEITERE' ? `WEITERE__${sel.sub}` : `${sel.cat}__${sel.year}`
+}
+
+// Tage in Wochenreihenfolge, dann Zeitabschnitt; Eintraege ohne Tag (z.B. Vlog) hinten
+function entryRank(v: VideoEntry): number {
+  if (v.category === 'WEITERE') return 0
+  const day = v.day ? DAYS_ORDER.indexOf(v.day) : DAYS_ORDER.length
+  const slot = v.subcategory ? TIME_SLOT_ORDER.indexOf(v.subcategory) + 1 : 0
+  return day * 10 + slot
+}
+
+function buildGroups(videos: VideoEntry[]): Group[] {
+  const map = new Map<string, Group>()
+  for (const v of videos) {
+    const key = groupKey(v)
+    if (!key) continue
+    let g = map.get(key)
+    if (!g) {
+      const name = v.category === 'WEITERE' ? v.subcategory! : `${v.category === 'SOMMER' ? 'Sommerkonzert' : 'Winterkonzert'} ${v.year}`
+      g = { key, cat: v.category, year: v.year, name, entries: [] }
+      map.set(key, g)
+    }
+    g.entries.push(v)
+  }
+  const groups = Array.from(map.values())
+  groups.forEach(g => g.entries.sort((a, b) => entryRank(a) - entryRank(b) || a.position - b.position))
+  return groups.sort((a, b) => (b.year ?? '').localeCompare(a.year ?? '') || a.name.localeCompare(b.name))
+}
+
+/** Liedtitel ohne den Konzert-Anhang, der schon in der Ueberschrift steht. */
+function shortTitle(title: string): string {
+  return title.replace(/\s*[-–]\s*(Winter|Sommer)konzert\s+\d{4}\s*(\[[^\]]*\])?\s*$/, '') || title
+}
+
+function tabLabel(g: Group, v: VideoEntry): string {
+  if (g.cat === 'WEITERE') return v.title
+  if (!v.day) return v.type === 'VIDEO' && /vlog/i.test(v.title) ? 'Vlog' : v.title
+  return v.subcategory ? `${v.day} ${v.subcategory}` : v.day
+}
+
+function entryHref(g: Group, v: VideoEntry, videoId?: string): string {
+  const sel: Selection = v.category === 'WEITERE'
+    ? { cat: 'WEITERE', sub: v.subcategory! }
+    : { cat: v.category, year: v.year!, day: v.day, slot: v.day ? v.subcategory : null }
+  return `?v=${encodeSelection(sel)}&e=${v.id}${videoId ? `&video=${videoId}` : ''}`
+}
+
+function addedAt(v: VideoEntry): number {
+  const t = new Date(v.releaseAt || v.createdAt || '').getTime()
+  return Number.isNaN(t) || v.released === false ? 0 : t
+}
+
+async function fetchPlaylist(playlistId: string): Promise<PlaylistItem[]> {
+  try {
+    const r = await fetch(`${API_BASE}/api/intern/videos/playlist/${playlistId}`, { credentials: 'include' })
+    return r.ok ? await r.json() : []
+  } catch {
+    return []
+  }
+}
+
+// ─── Uebersicht: Kacheln ──────────────────────────────────────────────────────
+
+const TILE = 'group overflow-hidden rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900 text-left shadow-sm transition hover:border-green-500'
+
+function Picture({ src }: { src: string | null }) {
   return (
-    <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-gray-200 dark:border-white/10 py-14 text-center">
-      <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-gray-100 dark:bg-slate-800">
-        <svg className="h-6 w-6 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-          <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z" />
-        </svg>
-      </div>
-      <p className="text-sm font-medium text-gray-500 dark:text-gray-400"><T value={label} /></p>
-      <p className="text-xs text-gray-400 dark:text-gray-500"><T value={"Noch keine Videos vorhanden"} /></p>
+    <div className="relative aspect-video w-full overflow-hidden bg-gray-100 dark:bg-slate-800">
+      {src ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={src} alt="" loading="lazy" className="h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center">
+          <PlaylistIcon className="h-8 w-8 text-gray-400 dark:text-slate-600" />
+        </div>
+      )}
     </div>
   )
 }
 
-// ─── Content: Konzert ─────────────────────────────────────────────────────────
-
-function KonzertContent({ videos, cat, year, day, slot, onOpen, onSelectDay, onSelectSlot }: {
-  videos: VideoEntry[]; cat: 'SOMMER' | 'WINTER'; year: string; day: string | null; slot: string | null
-  onOpen: (v: VideoEntry, pool: VideoEntry[], startVideoId?: string) => void
-  onSelectDay: (day: string) => void
-  onSelectSlot: (slot: string) => void
-}) {
-  const yearVideos = videos.filter(v => v.category === cat && v.year === year)
-  const days = DAYS_ORDER.filter(d => yearVideos.some(v => v.day === d))
-
-  // Mehrere Tage und noch keiner ausgewählt: erst Tage-Übersicht zeigen,
-  // statt alle Tage direkt zu einer Liste zusammenzufassen.
-  if (!day && days.length > 1) {
-    const noDay = yearVideos.filter(v => !v.day)
+function GroupTile({ group, onOpen }: { group: Group; onOpen: (href: string) => void }) {
+  const released = group.entries.filter(v => v.released !== false)
+  const locked = group.entries.filter(v => v.released === false)
+  const label = group.cat === 'WEITERE' ? group.name : group.year
+  if (released.length === 0) {
     return (
-      <>
-        <DayPickerGrid videos={yearVideos} keys={days} groupBy={v => v.day} onSelect={onSelectDay} />
-        {noDay.length > 0 && (
-          <div className="mt-10">
-            <SplitVideos items={noDay} onOpen={(v, startVideoId) => onOpen(v, noDay, startVideoId)} />
-          </div>
-        )}
-      </>
+      <div className="overflow-hidden rounded-xl border border-dashed border-gray-300 dark:border-white/15">
+        <div className="flex aspect-video w-full items-center justify-center bg-gray-100 dark:bg-slate-800 text-3xl" aria-hidden>⏳</div>
+        <div className="p-3">
+          <p className="font-semibold text-gray-500 dark:text-gray-400"><T value={label!} /></p>
+          <p className="text-xs text-amber-600 dark:text-amber-400"><T value={releaseLabel(locked[0])} /></p>
+        </div>
+      </div>
     )
   }
-
-  const dayVideos = yearVideos.filter(v => (day ? v.day === day : true))
-
-  // Dritte Ebene: ein Tag kann in mehrere Zeitabschnitte unterteilt sein
-  // (z.B. Sonntag Morgen/Abend) - subcategory wird dafür bei Sommer-/
-  // Winterkonzert-Einträgen zweckentfremdet (sonst nur für "Weitere Auftritte" genutzt).
-  const slots = day
-    ? sortSlots([...new Set(dayVideos.map(v => v.subcategory).filter(Boolean) as string[])])
-    : []
-
-  if (day && !slot && slots.length > 1) {
-    return <DayPickerGrid videos={dayVideos} keys={slots} groupBy={v => v.subcategory} onSelect={onSelectSlot} />
-  }
-
-  const shown = dayVideos.filter(v => (slot ? v.subcategory === slot : true))
-  const label = `${cat === 'SOMMER' ? 'Sommerkonzert' : 'Winterkonzert'} ${year}${day ? ` - ${day}` : ''}${slot ? ` (${slot})` : ''}`
-  if (shown.length === 0) return <EmptyVideos label={label} />
-  return <SplitVideos items={shown} onOpen={(v, startVideoId) => onOpen(v, shown, startVideoId)} />
-}
-
-// ─── Content: Weitere ─────────────────────────────────────────────────────────
-
-function WeitereContent({ videos, sub, onOpen }: {
-  videos: VideoEntry[]; sub: string
-  onOpen: (v: VideoEntry, pool: VideoEntry[], startVideoId?: string) => void
-}) {
-  const subVideos = videos
-    .filter(v => v.category === 'WEITERE' && v.subcategory === sub)
-    .sort((a, b) => a.position - b.position)
-
-  if (subVideos.length === 0) return <EmptyVideos label={sub} />
-
-  const handleOpen = (v: VideoEntry, startVideoId?: string) => onOpen(v, subVideos, startVideoId)
-
-  // Group by year tag; '' = no year tag
-  const byYear = new Map<string, VideoEntry[]>()
-  for (const v of subVideos) {
-    const yr = extractYear(v.tags) ?? ''
-    if (!byYear.has(yr)) byYear.set(yr, [])
-    byYear.get(yr)!.push(v)
-  }
-
-  if (byYear.size <= 1) {
-    return <SplitVideos items={subVideos} onOpen={handleOpen} />
-  }
-
+  const days = released.filter(v => v.day).length
+  const thumb = released.map(thumbnailFor).find(Boolean) ?? null
   return (
-    <div className="flex flex-col gap-8">
-      {[...byYear.entries()]
-        .sort(([a], [b]) => (b || '0').localeCompare(a || '0'))
-        .map(([year, vids]) => (
-          <div key={year}>
-            <div className="mb-4 flex items-center gap-3">
-              <span className="text-sm font-bold uppercase tracking-widest text-gray-400 dark:text-gray-500"><T value={year || 'Weitere'} /></span>
-              <span className="flex-1 h-px bg-gray-200 dark:bg-white/10" />
-            </div>
-            <SplitVideos items={vids} onOpen={handleOpen} />
-          </div>
-        ))}
-    </div>
-  )
-}
-
-// ─── Sidebar nav ──────────────────────────────────────────────────────────────
-
-function SunIcon({ className = 'h-4 w-4' }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 3v2.25m6.364.386-1.591 1.591M21 12h-2.25m-.386 6.364-1.591-1.591M12 18.75V21m-4.773-4.227-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" />
-    </svg>
-  )
-}
-function SnowflakeIcon({ className = 'h-4 w-4' }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M12 2v20M4.5 6l15 12M4.5 18l15-12" />
-    </svg>
-  )
-}
-function StarIcon({ className = 'h-4 w-4' }: { className?: string }) {
-  return (
-    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.75}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M11.48 3.499a.562.562 0 011.04 0l2.125 5.111a.563.563 0 00.475.345l5.518.442c.499.04.701.663.321.988l-4.204 3.602a.563.563 0 00-.182.557l1.285 5.385a.562.562 0 01-.84.61l-4.725-2.885a.562.562 0 00-.586 0L6.982 20.54a.562.562 0 01-.84-.61l1.285-5.386a.562.562 0 00-.182-.557l-4.204-3.602a.562.562 0 01.321-.988l5.518-.442a.563.563 0 00.475-.345L11.48 3.5z" />
-    </svg>
-  )
-}
-
-function ChevronIcon({ open, className = 'h-3.5 w-3.5' }: { open: boolean; className?: string }) {
-  return (
-    <svg className={`${className} shrink-0 transition-transform duration-150 ${open ? 'rotate-90' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-      <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-    </svg>
-  )
-}
-
-function NavItem({ active, onClick, children, indent = false }: {
-  active: boolean; onClick: () => void; children: React.ReactNode; indent?: boolean
-}) {
-  return (
-    <button
-      onClick={onClick}
-      className={`w-full text-left text-sm transition-colors duration-150 rounded-lg px-3 py-1.5 flex items-center gap-2 ${indent ? 'pl-6' : ''}
-        ${active
-          ? 'bg-green-600 text-white font-medium'
-          : 'text-gray-600 dark:text-gray-400 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-900 dark:hover:text-white'
-        }`}
-    >
-      {children}
+    <button onClick={() => onOpen(entryHref(group, released[0]))} className={TILE}>
+      <Picture src={thumb} />
+      <div className="p-3">
+        <p className="font-semibold text-gray-800 dark:text-white"><T value={label!} /></p>
+        {group.cat !== 'WEITERE' && (
+          <p className="text-xs text-gray-400 dark:text-gray-500">
+            {days > 0
+              ? <>{days} <T value={days === 1 ? 'Tag' : 'Tage'} /></>
+              : <>{released.length} <T value={released.length === 1 ? 'Video' : 'Videos'} /></>}
+          </p>
+        )}
+        {locked.map(v => <p key={v.id} className="text-xs text-amber-600 dark:text-amber-400">⏳ <T value={tabLabel(group, v)} />: <T value={releaseLabel(v)} /></p>)}
+        {released.some(isFresh) && <p className="text-xs font-semibold text-green-600 dark:text-green-400">🆕 <T value={"Neu"} /></p>}
+      </div>
     </button>
   )
 }
 
-function SidebarSection({ label, icon, children }: { label: string; icon: React.ReactNode; children: React.ReactNode }) {
-  return (
-    <div>
-      <div className="flex items-center gap-2 mb-1.5 px-2 text-gray-400 dark:text-gray-500">
-        {icon}
-        <span className="text-xs font-medium"><T value={label} /></span>
-      </div>
-      {children}
-    </div>
-  )
-}
+function Overview({ groups, onOpen }: { groups: Group[]; onOpen: (href: string) => void }) {
+  const [query, setQuery] = useState('')
+  const [songs, setSongs] = useState<Record<string, PlaylistItem[]> | null>(null)
+  const inputRef = React.useRef<HTMLInputElement>(null)
+  const needSongs = query.trim().length > 1
 
-function SidebarNav({ nav, selection, onSelect }: {
-  nav: NavStructure
-  selection: Selection | null
-  onSelect: (s: Selection) => void
-}) {
-  // Jahre mit Tage-Aufschlüsselung sind standardmäßig eingeklappt (nur das
-  // Jahr der aktuellen Auswahl ist sichtbar aufgeklappt) - wie bei YouTubes
-  // eigener Seitenleiste, statt alles auf einmal auszubreiten.
-  const [expandedYears, setExpandedYears] = useState<Set<string>>(new Set())
-
+  // Liedtitel erst laden, wenn wirklich gesucht wird
   useEffect(() => {
-    if (selection && selection.cat !== 'WEITERE') {
-      const key = `${selection.cat}__${selection.year}`
-      setExpandedYears(prev => prev.has(key) ? prev : new Set(prev).add(key))
+    if (!needSongs || songs) return
+    let cancelled = false
+    const playlists = groups.flatMap(g => g.entries).filter(v => v.type === 'PLAYLIST' && v.released !== false)
+    Promise.all(playlists.map(async v => [v.id, await fetchPlaylist(v.youtubeId)] as const))
+      .then(all => { if (!cancelled) setSongs(Object.fromEntries(all)) })
+    return () => { cancelled = true }
+  }, [needSongs, songs, groups])
+
+  const words = query.trim().toLowerCase().split(/\s+/)
+  const matches = (text: string) => words.every(word => text.toLowerCase().includes(word))
+  const hits: { key: string; href: string; title: string; sub: string; thumb: string | null }[] = []
+  if (needSongs) {
+    for (const g of groups) {
+      for (const v of g.entries) {
+        if (v.released === false) continue
+        if (matches(`${v.title} ${g.name}`)) hits.push({ key: v.id, href: entryHref(g, v), title: v.title, sub: g.name, thumb: thumbnailFor(v) })
+        for (const s of songs?.[v.id] ?? []) {
+          if (matches(`${s.title} ${v.title}`)) {
+            hits.push({ key: `${v.id}_${s.videoId}`, href: entryHref(g, v, s.videoId), title: shortTitle(s.title), sub: v.title, thumb: s.thumbnail })
+          }
+        }
+      }
     }
-  }, [selection])
-
-  function toggleYear(key: string) {
-    setExpandedYears(prev => {
-      const next = new Set(prev)
-      if (next.has(key)) next.delete(key); else next.add(key)
-      return next
-    })
   }
 
-  function KonzertSection({ cat, label, icon, years }: {
-    cat: 'SOMMER' | 'WINTER'; label: string; icon: React.ReactNode; years: KonzertNavYear[]
-  }) {
-    return (
-      <SidebarSection label={label} icon={icon}>
-        {years.length === 0 ? (
-          <p className="px-3 pb-1 text-xs italic text-gray-400 dark:text-gray-600"><T value={"Keine Videos"} /></p>
-        ) : (
-          <div className="flex flex-col gap-0.5">
-            {years.map(({ year, days }) => {
-              if (days.length === 0) {
-                return (
-                  <NavItem key={year} active={isSel(selection, { cat, year, day: null, slot: null })} onClick={() => onSelect({ cat, year, day: null, slot: null })}>
-                    {year}
-                  </NavItem>
-                )
-              }
-              const key = `${cat}__${year}`
-              const open = expandedYears.has(key)
-              return (
-                <div key={year}>
-                  <div className="flex items-center gap-0.5">
-                    <div className="flex-1">
-                      <NavItem active={isSel(selection, { cat, year, day: null, slot: null })} onClick={() => onSelect({ cat, year, day: null, slot: null })}>
-                        <span>{year}</span>
-                        <span className="ml-auto text-[10px] text-gray-400 dark:text-gray-500">{days.length}d</span>
-                      </NavItem>
-                    </div>
-                    <L as="button"
-                      onClick={() => toggleYear(key)}
-                      title={open ? 'Tage einklappen' : 'Tage anzeigen'}
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-gray-400 dark:text-gray-500 hover:bg-gray-100 dark:hover:bg-white/5 hover:text-gray-700 dark:hover:text-gray-200"
-                    >
-                      <ChevronIcon open={open} />
-                    </L>
-                  </div>
-                  {open && (
-                    <div className="relative ml-3.5 mt-0.5 mb-1 flex flex-col gap-0.5">
-                      <div className="absolute left-0 top-1 bottom-1 w-px bg-gray-200 dark:bg-white/10" />
-                      {days.map(day => (
-                        <NavItem key={day} active={isSel(selection, { cat, year, day, slot: null })} onClick={() => onSelect({ cat, year, day, slot: null })} indent>
-                          <T value={day} />
-                        </NavItem>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </SidebarSection>
-    )
-  }
+  const newest = groups.flatMap(g => g.entries.map(v => ({ g, v }))).filter(x => addedAt(x.v) > 0)
+    .sort((a, b) => addedAt(b.v) - addedAt(a.v))[0]
+  const sections: [string, Group[]][] = [
+    ['Winterkonzerte', groups.filter(g => g.cat === 'WINTER')],
+    ['Sommerkonzerte', groups.filter(g => g.cat === 'SOMMER')],
+    ['Weitere Auftritte', groups.filter(g => g.cat === 'WEITERE')],
+  ]
 
   return (
-    <nav className="flex flex-col gap-6">
-      <KonzertSection cat="SOMMER" label="Sommerkonzert" icon={<SunIcon />} years={nav.sommer} />
-      <KonzertSection cat="WINTER" label="Winterkonzert" icon={<SnowflakeIcon />} years={nav.winter} />
+    <>
+      <div className="relative mb-6">
+        <L as="input"
+          ref={inputRef}
+          value={query}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) => setQuery(e.target.value)}
+          onKeyDown={(e: React.KeyboardEvent) => { if (e.key === 'Escape') setQuery('') }}
+          placeholder="Lied oder Jahr suchen"
+          autoComplete="off"
+          className="w-full rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900 py-3 pl-4 pr-12 text-sm text-gray-900 dark:text-white outline-none focus:border-green-500"
+        />
+        {query && (
+          <L as="button"
+            onClick={() => { setQuery(''); inputRef.current?.focus() }}
+            title="Eingabe löschen"
+            aria-label="Eingabe löschen"
+            className="absolute right-1.5 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 dark:hover:bg-white/10 hover:text-gray-700 dark:hover:text-white"
+          >
+            <CloseIcon />
+          </L>
+        )}
+      </div>
 
-      <SidebarSection label="Weitere Auftritte" icon={<StarIcon />}>
-        {nav.weitere.length === 0 ? (
-          <p className="px-3 pb-1 text-xs italic text-gray-400 dark:text-gray-600"><T value={"Keine Videos"} /></p>
-        ) : (
-          <div className="flex flex-col gap-0.5">
-            {nav.weitere.map(sub => (
-              <NavItem key={sub} active={isSel(selection, { cat: 'WEITERE', sub })} onClick={() => onSelect({ cat: 'WEITERE', sub })}>
-                <T value={sub} />
-              </NavItem>
+      {needSongs ? (
+        <>
+          <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">
+            {songs ? <>{hits.length} <T value="Treffer" /></> : <T value="Suche läuft…" />}
+          </p>
+          <div className="flex flex-col gap-1">
+            {hits.slice(0, 60).map(h => (
+              <button key={h.key} onClick={() => onOpen(h.href)} className="flex items-center gap-3 rounded-lg p-2 text-left transition hover:bg-gray-100 dark:hover:bg-white/10">
+                <div className="aspect-video w-24 shrink-0 overflow-hidden rounded bg-gray-200 dark:bg-slate-800">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {h.thumb && <img src={h.thumb} alt="" loading="lazy" className="h-full w-full object-cover" />}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-gray-800 dark:text-gray-100">{h.title}</p>
+                  <p className="text-xs text-gray-400 dark:text-gray-500">{h.sub}</p>
+                </div>
+              </button>
             ))}
           </div>
-        )}
-      </SidebarSection>
-    </nav>
+        </>
+      ) : (
+        <>
+          {newest && (
+            <button onClick={() => onOpen(entryHref(newest.g, newest.v))} className={`${TILE} mb-8 grid w-full sm:grid-cols-[1.3fr_1fr] sm:items-center`}>
+              <Picture src={thumbnailFor(newest.v)} />
+              <div className="p-4 sm:p-6">
+                <span className="rounded-full bg-green-100 dark:bg-green-500/15 px-3 py-1 text-xs font-medium text-green-800 dark:text-green-300">
+                  <T value={isFresh(newest.v) ? 'Neu' : 'Zuletzt dazugekommen'} />
+                </span>
+                <p className="mt-3 text-lg font-semibold text-gray-900 dark:text-white">{newest.v.title}</p>
+              </div>
+            </button>
+          )}
+          {sections.filter(([, list]) => list.length > 0).map(([title, list]) => (
+            <section key={title} className="mb-8">
+              <h2 className="mb-3 text-base font-semibold text-gray-800 dark:text-white"><T value={title} /></h2>
+              <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
+                {list.map(g => <GroupTile key={g.key} group={g} onOpen={onOpen} />)}
+              </div>
+            </section>
+          ))}
+        </>
+      )}
+    </>
   )
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
+
+interface View { group: Group; entry: VideoEntry; startVideoId?: string; autoplay: boolean }
 
 function VideosPageInner() {
   const { user, loading } = useAuth()
   const router = useRouter()
   const searchParams = useSearchParams()
 
-  const [videos, setVideos] = useState<VideoEntry[]>([])
-  const [videosLoading, setVideosLoading] = useState(true)
-  const [selection, setSelection] = useState<Selection | null>(null)
-  const [navOpen, setNavOpen] = useState(false)
-  const [watch, setWatch] = useState<{ video: VideoEntry; pool: VideoEntry[]; startVideoId?: string } | null>(null)
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
+  const [videos, setVideos] = useState<VideoEntry[] | null>(null)
+  const [view, setView] = useState<View | null>(null)
   const [theaterMode, setTheaterMode] = useState(false)
-
-  // Wie bei YouTube: Kinomodus klappt automatisch die (bei uns: Archiv-)
-  // Seitenleiste ein, damit dem Video maximale Breite bleibt. Beim Verlassen
-  // des Kinomodus bleibt der Zustand bewusst so, wie er zuletzt manuell
-  // gesetzt wurde (kein automatisches Wiederausklappen - genau wie bei YouTube).
-  const sidebarBeforeTheaterRef = React.useRef<boolean | null>(null)
-
-  // Kinomodus klappt automatisch die Archiv-Seitenleiste ein (mehr Platz fürs
-  // Video, wie YouTubes eigene globale Seitenleiste im Kinomodus) - beim
-  // Verlassen wird genau der Zustand von davor wiederhergestellt, statt sie
-  // einfach eingeklappt zu lassen.
-  function handleTheaterModeChange(next: boolean) {
-    setTheaterMode(next)
-    if (next) {
-      sidebarBeforeTheaterRef.current = sidebarCollapsed
-      setSidebarCollapsed(true)
-    } else if (sidebarBeforeTheaterRef.current !== null) {
-      setSidebarCollapsed(sidebarBeforeTheaterRef.current)
-      sidebarBeforeTheaterRef.current = null
-    }
-  }
+  const groups = React.useMemo(() => buildGroups(videos ?? []), [videos])
 
   useEffect(() => { document.title = 'Videos - Schwalmtalzupfer' }, [])
-
-  // Einklappzustand der Archiv-Seitenleiste merken (wie bei YouTube).
-  useEffect(() => {
-    const stored = window.localStorage.getItem(SIDEBAR_COLLAPSED_KEY)
-    if (stored === '1') setSidebarCollapsed(true)
-  }, [])
-  useEffect(() => {
-    window.localStorage.setItem(SIDEBAR_COLLAPSED_KEY, sidebarCollapsed ? '1' : '0')
-  }, [sidebarCollapsed])
 
   useEffect(() => {
     if (!loading && !user) router.push('/login')
@@ -1289,212 +915,157 @@ function VideosPageInner() {
     let cancelled = false
     fetch(`${API_BASE}/api/intern/videos`, { credentials: 'include' })
       .then(r => r.ok ? r.json() : [])
-      .then(async (data: VideoEntry[]) => {
-        if (cancelled) return
-        setVideos(data)
-        const fromParam = decodeSelection(searchParams.get('v'))
-        let initialSel: Selection | null = fromParam
-        if (!initialSel) {
-          const nav = buildNav(data)
-          if (nav.sommer.length > 0) {
-            const first = nav.sommer[0]
-            initialSel = { cat: 'SOMMER', year: first.year, day: first.days[0] ?? null, slot: null }
-          } else if (nav.winter.length > 0) {
-            const first = nav.winter[0]
-            initialSel = { cat: 'WINTER', year: first.year, day: first.days[0] ?? null, slot: null }
-          } else if (nav.weitere.length > 0) {
-            initialSel = { cat: 'WEITERE', sub: nav.weitere[0] }
-          }
-        }
-        setSelection(initialSel)
-
-        // Direkter Link auf ein konkretes Video (?v=...&video=<youtube-id>):
-        // in der Auswahl nachschlagen, ob es ein Einzelvideo ist oder in einer
-        // der enthaltenen Playlists steckt, und direkt dort öffnen - anders
-        // als beim normalen Durchklicken (kein Auto-Play), weil ein gezielter
-        // Link genau dorthin führen soll, wohin er zeigt.
-        const videoParam = searchParams.get('video')
-        // Link auf eine reine Auswahl (z.B. aus der Suche): offenen Player schliessen.
-        if (!videoParam) setWatch(null)
-        if (videoParam) {
-          // Search results link directly with ?video=... and do not know the
-          // sidebar selection. Look through all accessible entries so the
-          // target opens even when no ?v= selection was supplied.
-          const scope = fromParam ? videosForSelection(data, fromParam) : data
-          // Ohne ?v= springt auch die Seitenleiste zum Treffer.
-          const open = (video: VideoEntry, startVideoId?: string) => {
-            if (cancelled) return
-            const sel = fromParam ?? selectionFor(video)
-            if (sel) setSelection(sel)
-            setWatch({ video, pool: sel ? videosForSelection(data, sel) : scope, startVideoId })
-          }
-          // Die ID kann ein Einzelvideo oder eine ganze Playlist sein (Änderungsprotokoll).
-          const directHit = scope.find(v => v.youtubeId === videoParam)
-          const hitSelection = directHit ? selectionFor(directHit) : null
-          if (directHit?.type === 'PLAYLIST' && hitSelection) {
-            // Alter Link auf eine ganze Playlist: wie beim Durchklicken nur die Auswahl zeigen.
-            router.replace(`?v=${encodeSelection(hitSelection)}`, { scroll: false })
-          } else if (directHit) {
-            open(directHit)
-          } else {
-            const pool = scope
-            for (const entry of pool.filter(v => v.type === 'PLAYLIST')) {
-              try {
-                const r = await fetch(`${API_BASE}/api/intern/videos/playlist/${entry.youtubeId}`, { credentials: 'include' })
-                const items: PlaylistItem[] = r.ok ? await r.json() : []
-                if (items.some(i => i.videoId === videoParam)) {
-                  open(entry, videoParam)
-                  break
-                }
-              } catch { /* nächste Playlist versuchen */ }
-            }
-          }
-        }
-      })
-      .catch(() => setVideos([]))
-      .finally(() => { if (!cancelled) setVideosLoading(false) })
+      .then((data: VideoEntry[]) => { if (!cancelled) setVideos(data) })
+      .catch(() => { if (!cancelled) setVideos([]) })
     return () => { cancelled = true }
-  }, [user, searchParams])
+  }, [user])
 
-  const handleSelect = useCallback((s: Selection) => {
-    setSelection(s)
-    setNavOpen(false)
-    setWatch(null)
-    const params = new URLSearchParams()
-    params.set('v', encodeSelection(s))
-    router.replace(`?${params.toString()}`, { scroll: false })
+  // Die Adresse bestimmt die Ansicht: ?v=Auswahl, &e=Eintrag, &video=YouTube-ID
+  useEffect(() => {
+    if (!videos) return
+    let cancelled = false
+    const sel = decodeSelection(searchParams.get('v'))
+    const entryId = searchParams.get('e')
+    const videoParam = searchParams.get('video')
+    const selected = sel ? groups.find(g => g.key === selectionKey(sel)) : undefined
+
+    function show(entry: VideoEntry, startVideoId?: string, autoplay = false) {
+      const group = groups.find(g => g.entries.includes(entry))
+      if (!cancelled && group) setView({ group, entry, startVideoId, autoplay })
+    }
+
+    function selectedEntry(): VideoEntry | undefined {
+      if (!selected) return undefined
+      const wantsDay = (v: VideoEntry) => !sel || sel.cat === 'WEITERE'
+        || ((!sel.day || v.day === sel.day) && (!sel.slot || v.subcategory === sel.slot))
+      return selected.entries.find(v => v.id === entryId)
+        ?? selected.entries.find(v => wantsDay(v) && v.released !== false)
+        ?? selected.entries.find(wantsDay)
+        ?? selected.entries[0]
+    }
+
+    async function resolve() {
+      if (videoParam) {
+        // Links aus Suche/Aenderungsprotokoll kennen nur die YouTube-ID
+        const scope = selected ? selected.entries : groups.flatMap(g => g.entries)
+        const chosen = scope.find(v => v.id === entryId)
+        const direct = scope.find(v => v.youtubeId === videoParam)
+        if (direct) return show(direct, undefined, direct.type === 'VIDEO')
+        for (const entry of chosen ? [chosen] : scope.filter(v => v.type === 'PLAYLIST')) {
+          const items = await fetchPlaylist(entry.youtubeId)
+          if (cancelled) return
+          if (items.some(i => i.videoId === videoParam)) return show(entry, videoParam, true)
+        }
+      }
+      const entry = selectedEntry()
+      if (entry) show(entry)
+      else if (!cancelled) setView(null)
+    }
+
+    resolve()
+    return () => { cancelled = true }
+  }, [videos, groups, searchParams])
+
+  const open = useCallback((href: string) => {
+    router.push(href, { scroll: false })
+    window.scrollTo({ top: 0, behavior: 'instant' as ScrollBehavior })
   }, [router])
-
-  const openWatch = useCallback((video: VideoEntry, pool: VideoEntry[], startVideoId?: string) => setWatch({ video, pool, startVideoId }), [])
-  const closeWatch = useCallback(() => setWatch(null), [])
+  const home = useCallback(() => open('/intern/videos'), [open])
 
   if (loading) return <div className="flex min-h-[60vh] items-center justify-center text-gray-400"><T value={"Laden…"} /></div>
   if (!user) return null
 
-  const nav = buildNav(videos)
+  const tabs = view && view.group.entries.length > 1 && (
+    <div className="mt-4 flex flex-wrap gap-2">
+      {view.group.entries.map(v => (
+        <button
+          key={v.id}
+          onClick={() => router.replace(entryHref(view.group, v), { scroll: false })}
+          className={`min-w-[4.5rem] flex-1 rounded-lg border px-2 py-2.5 text-sm font-medium transition ${
+            v.id === view.entry.id
+              ? 'border-green-600 bg-green-600 text-white'
+              : 'border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900 text-gray-700 dark:text-gray-200 hover:border-green-500'
+          }`}
+        >
+          {v.released === false && <span aria-hidden>⏳ </span>}<T value={tabLabel(view.group, v)} />
+        </button>
+      ))}
+    </div>
+  )
 
   return (
-    <div className={`mx-auto px-6 py-8 transition-all duration-300 ${theaterMode ? 'max-w-[1800px]' : 'max-w-7xl'}`}>
-      {/* Page header */}
-      <div className="mb-8 flex items-start justify-between gap-4 flex-wrap">
-        <div>
-          <div className="flex items-center gap-2 text-sm text-gray-400 mb-2">
-            <Link href="/intern" className="hover:text-green-500 dark:hover:text-green-400 transition"><T value={"Intern"} /></Link>
+    <div className={`mx-auto px-4 py-8 transition-[max-width] duration-300 sm:px-6 ${theaterMode && view ? 'max-w-[1800px]' : 'max-w-7xl'}`}>
+      <div className="mb-6 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <div className="mb-2 flex items-center gap-2 text-sm text-gray-400">
+            <Link href="/intern" className="transition hover:text-green-500 dark:hover:text-green-400"><T value={"Intern"} /></Link>
             <span>/</span>
-            <span className="text-gray-500 dark:text-gray-300"><T value={"Videos"} /></span>
+            {view
+              ? <button onClick={home} className="transition hover:text-green-500 dark:hover:text-green-400"><T value={"Videos"} /></button>
+              : <span className="text-gray-500 dark:text-gray-300"><T value={"Videos"} /></span>}
           </div>
-          <h1 className="text-3xl font-bold text-gray-900 dark:text-white"><T value={"Video-Archiv"} /></h1>
-          <p className="mt-1 text-sm text-gray-500 dark:text-gray-400"><T value={"Konzerte & Auftritte der Schwalmtalzupfer"} /></p>
+          <h1 className="text-2xl font-bold text-gray-900 dark:text-white sm:text-3xl"><T value={view ? view.group.name : 'Video-Archiv'} /></h1>
         </div>
-        {isBoard(user) && (
-          <a href="/admin?tab=videos"
-            className="flex items-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs text-gray-500 dark:text-gray-400 hover:border-green-500/40 hover:text-green-500 dark:hover:text-green-400 transition">
-            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
-            </svg><T value={" Videos verwalten "} /></a>
-        )}
-      </div>
-
-      {/* Mobile: collapsible nav toggle */}
-      <div className="mb-5 md:hidden">
-        <button
-          onClick={() => setNavOpen(v => !v)}
-          className="flex w-full items-center justify-between rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900 px-4 py-3 text-sm shadow-sm"
-        >
-          <div className="flex items-center gap-2.5">
-            <PlaylistIcon className="h-4 w-4 text-gray-400" />
-            <span className="font-medium text-gray-700 dark:text-gray-200">{selectionLabel(selection)}</span>
-          </div>
-          <svg className={`h-4 w-4 text-gray-400 transition-transform ${navOpen ? 'rotate-180' : ''}`} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-            <path strokeLinecap="round" strokeLinejoin="round" d="M19 9l-7 7-7-7" />
-          </svg>
-        </button>
-        {navOpen && (
-          <div className="mt-2 rounded-xl border border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900/90 p-4 shadow-lg">
-            {videosLoading
-              ? <p className="text-xs text-gray-500"><T value={"Lade…"} /></p>
-              : <SidebarNav nav={nav} selection={selection} onSelect={handleSelect} />
-            }
-          </div>
-        )}
-      </div>
-
-      {/* Desktop: 2-col layout (Seitenleiste ein-/ausblendbar) */}
-      <div className="flex gap-6">
-        <aside className={`hidden md:block shrink-0 transition-all duration-300 ${sidebarCollapsed ? 'w-12' : 'w-56'}`}>
-          <div className="sticky top-28 rounded-2xl border border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900/80 shadow-sm overflow-hidden">
-            <L as="button"
-              onClick={() => setSidebarCollapsed(v => !v)}
-              title={sidebarCollapsed ? 'Archiv einblenden' : 'Archiv ausblenden'}
-              className={`flex w-full items-center gap-1.5 py-3 text-gray-400 dark:text-gray-500 transition hover:text-gray-600 dark:hover:text-gray-300 ${
-                sidebarCollapsed ? 'justify-center px-0' : 'justify-between border-b border-gray-100 dark:border-white/5 px-4'
-              }`}
-            >
-              {!sidebarCollapsed && <span className="text-xs font-bold uppercase tracking-widest"><T value={"Archiv"} /></span>}
-              <CollapseArrowIcon collapsed={sidebarCollapsed} className="h-3.5 w-3.5" />
-            </L>
-            {!sidebarCollapsed && (
-              <div className="p-3">
-                {videosLoading
-                  ? <div className="flex flex-col gap-2">{[1,2,3,4,5,6].map(i => <div key={i} className="h-7 animate-pulse rounded-lg bg-gray-100 dark:bg-slate-800" />)}</div>
-                  : <SidebarNav nav={nav} selection={selection} onSelect={handleSelect} />
-                }
-              </div>
-            )}
-          </div>
-        </aside>
-
-        {/* Content */}
-        <main className="flex-1 min-w-0">
-          {videosLoading ? (
-            <div className="grid gap-x-5 gap-y-8 sm:grid-cols-2 xl:grid-cols-3">
-              {[1,2,3,4,5,6].map(i => (
-                <div key={i}>
-                  <div className="aspect-video animate-pulse rounded-xl bg-gray-100 dark:bg-slate-800" />
-                  <div className="pt-3 flex flex-col gap-2">
-                    <div className="h-4 w-3/4 animate-pulse rounded bg-gray-100 dark:bg-slate-800" />
-                    <div className="h-3 w-1/2 animate-pulse rounded bg-gray-100 dark:bg-slate-800" />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : selection ? (
+        <div className={`flex flex-wrap items-center gap-2 ${view ? 'w-full sm:w-auto' : ''}`}>
+          {view && (
             <>
-              {/* Section header */}
-              <div className="mb-6 flex items-center gap-3 rounded-xl border border-gray-200 dark:border-white/10 bg-gray-50 dark:bg-white/5 px-4 py-3">
-                <div className="h-7 w-1 rounded-full shrink-0 bg-green-500" />
-                <span className="font-semibold text-gray-800 dark:text-white">{selectionLabel(selection)}</span>
-              </div>
-              {watch ? (
-                // Wie bei YouTubes Playlist-Ansicht: Player + Playlist-Liste IST die
-                // Übersicht, kein zusätzliches Grid mit denselben Videos darunter.
-                <WatchArea key={`${watch.video.id}__${watch.startVideoId ?? ''}`} initialVideo={watch.video} pool={watch.pool} initialPlaylistVideoId={watch.startVideoId} onClose={closeWatch} theaterMode={theaterMode} onTheaterModeChange={handleTheaterModeChange} selectionParam={selection ? encodeSelection(selection) : ''} />
-              ) : (
-                selection.cat === 'WEITERE'
-                  ? <WeitereContent videos={videos} sub={selection.sub} onOpen={openWatch} />
-                  : <KonzertContent
-                      videos={videos} cat={selection.cat} year={selection.year} day={selection.day} slot={selection.slot}
-                      onOpen={openWatch}
-                      onSelectDay={d => handleSelect({ cat: selection.cat, year: selection.year, day: d, slot: null })}
-                      onSelectSlot={s => handleSelect({ cat: selection.cat, year: selection.year, day: selection.day, slot: s })}
-                    />
-              )}
+              <button onClick={home} className="rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-gray-600 dark:text-gray-300 transition hover:border-green-500">
+                <T value={"‹ Alle Konzerte"} />
+              </button>
+              <L as="select"
+                value={view.group.key}
+                aria-label="Anderes Konzert"
+                onChange={(e: React.ChangeEvent<HTMLSelectElement>) => {
+                  const g = groups.find(x => x.key === e.target.value)
+                  if (g) open(entryHref(g, g.entries.find(v => v.released !== false) ?? g.entries[0]))
+                }}
+                className="min-w-0 flex-1 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900 px-3 py-2 text-sm text-gray-700 dark:text-gray-200"
+              >
+                {groups.map(g => <option key={g.key} value={g.key}>{g.name}</option>)}
+              </L>
             </>
-          ) : (
-            <div className="flex flex-col items-center justify-center py-24 gap-4 rounded-2xl border border-dashed border-gray-200 dark:border-white/10">
-              <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-gray-100 dark:bg-slate-800">
-                <svg className="h-8 w-8 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                  <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z" />
-                </svg>
-              </div>
-              <div className="text-center">
-                <p className="font-medium text-gray-700 dark:text-gray-300"><T value={"Noch keine Videos"} /></p>
-                <p className="mt-1 text-sm text-gray-400 dark:text-gray-500"><T value={"Videos können im Admin-Bereich hinzugefügt werden."} /></p>
-              </div>
-            </div>
           )}
-        </main>
+          {isBoard(user) && (
+            <a href="/admin?tab=videos"
+              className={`${view ? 'hidden sm:flex' : 'flex'} items-center gap-1.5 rounded-lg border border-gray-200 dark:border-white/10 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-gray-500 dark:text-gray-400 transition hover:border-green-500/40 hover:text-green-500 dark:hover:text-green-400`}>
+              <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+              </svg><T value={" Videos verwalten "} /></a>
+          )}
+        </div>
       </div>
+
+      {videos === null ? (
+        <div className="grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-4">
+          {[1, 2, 3, 4, 5, 6, 7, 8].map(i => <div key={i} className="aspect-video animate-pulse rounded-xl bg-gray-100 dark:bg-slate-800" />)}
+        </div>
+      ) : view ? (
+        view.entry.released === false ? (
+          <div className="max-w-3xl">
+            <LockedCard video={view.entry} />
+            {tabs}
+          </div>
+        ) : (
+          <WatchArea
+            key={`${view.entry.id}__${view.startVideoId ?? ''}`}
+            video={view.entry}
+            initialPlaylistVideoId={view.startVideoId}
+            initialAutoplay={view.autoplay}
+            onClose={home}
+            theaterMode={theaterMode}
+            onTheaterModeChange={setTheaterMode}
+            selectionParam={encodeSelection(selectionFor(view.entry)!)}
+            below={tabs}
+          />
+        )
+      ) : groups.length > 0 ? (
+        <Overview groups={groups} onOpen={open} />
+      ) : (
+        <div className="rounded-2xl border border-dashed border-gray-200 dark:border-white/10 py-24 text-center">
+          <p className="font-medium text-gray-700 dark:text-gray-300"><T value={"Noch keine Videos"} /></p>
+          <p className="mt-1 text-sm text-gray-400 dark:text-gray-500"><T value={"Videos können im Admin-Bereich hinzugefügt werden."} /></p>
+        </div>
+      )}
     </div>
   )
 }

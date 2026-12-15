@@ -78,6 +78,7 @@ export default function YouTubePlayer({
   const playerReadyRef = useRef(false)
   const elementIdRef = useRef(`yt-player-${Math.random().toString(36).slice(2, 11)}`)
   const initialVideoIdRef = useRef(videoId)
+  const loadedVideoIdRef = useRef(videoId)
   const [error, setError] = useState<{ code: number; message: string } | null>(null)
 
   // Der Player wird nur einmal erstellt (siehe Effekt unten), die onReady/
@@ -173,8 +174,9 @@ export default function YouTubePlayer({
   // ein verwandtes Video) durch Laden ins BESTEHENDE Player-Objekt statt
   // Neuerstellung - erhält Vollbild/Fenstergröße/Lautstärke.
   useEffect(() => {
-    if (videoId === initialVideoIdRef.current) return
     if (!videoId || videoId.trim() === '') return
+    if (videoId === loadedVideoIdRef.current) return
+    loadedVideoIdRef.current = videoId
     setError(null)
 
     let cancelled = false
