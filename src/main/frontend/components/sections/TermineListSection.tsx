@@ -1,4 +1,5 @@
 'use client'
+import ArrowRight from '@/components/ArrowRight'
 import { safeUrl } from '@/lib/safeUrl'
 import { T } from '@/lib/i18n/LanguageProvider'
 import React, { useState, useEffect, useRef } from 'react'
@@ -110,7 +111,7 @@ function TicketBlock({ tickets }: { tickets: NonNullable<Termin['tickets']> }) {
       )}
       {tickets.link && (
         <a href={safeUrl(tickets.link)} target="_blank" rel="noopener noreferrer"
-          className="mt-0.5 inline-flex items-center gap-1.5 self-start rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-500 transition"><T value={" Tickets kaufen → "} /></a>
+          className="mt-0.5 inline-flex items-center gap-1.5 self-start rounded-lg bg-green-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-green-500 transition"><T value={" Tickets kaufen"} /><ArrowRight /></a>
       )}
     </div>
   )

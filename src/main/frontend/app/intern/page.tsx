@@ -5,6 +5,8 @@ import React, { useEffect, useState } from 'react'
 import { useAuth } from '@/lib/auth'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
+import ArrowRight from '@/components/ArrowRight'
+import { encodeSelection, videoHref } from '@/lib/videoLinks'
 import SectionResolver from '@/components/SectionResolver'
 import { getApiBase } from '@/lib/api'
 import { PageSection } from '@/types/page'
@@ -14,7 +16,7 @@ const API_BASE = getApiBase()
 const NOTICE_DAYS = 7
 const NOTICE_STORE = 'video_notices_dismissed'
 
-interface ReleasedVideo { id: string; category: string; year: string | null; subcategory: string | null; title: string; releaseAt?: string | null; released?: boolean }
+interface ReleasedVideo { id: string; category: string; year: string | null; day?: string | null; subcategory: string | null; title: string; type: string; youtubeId?: string | null; releaseAt?: string | null; released?: boolean }
 
 /** Gruppiert frisch freigegebene Videos (z. B. alle Tage eines Winterkonzerts) zu einer Meldung. */
 function noticeFor(v: ReleasedVideo): { key: string; label: string } {
@@ -25,7 +27,7 @@ function noticeFor(v: ReleasedVideo): { key: string; label: string } {
 
 /** Einmalige Info fuer eine Woche nach der automatischen Freigabe; mit "x" dauerhaft weg (pro Browser). */
 function NewVideoNotice() {
-  const [notices, setNotices] = useState<{ key: string; label: string; soon?: string }[]>([])
+  const [notices, setNotices] = useState<{ key: string; label: string; soon?: string; href?: string }[]>([])
 
   useEffect(() => {
     let dismissed: string[] = []
@@ -34,7 +36,7 @@ function NewVideoNotice() {
       .then(r => r.ok ? r.json() : [])
       .then((videos: ReleasedVideo[]) => {
         const now = Date.now()
-        const found = new Map<string, { label: string; soon?: string }>()
+        const found = new Map<string, { label: string; soon?: string; href?: string }>()
         for (const v of videos) {
           if (!v.releaseAt) continue
           const at = new Date(v.releaseAt).getTime()
@@ -51,7 +53,12 @@ function NewVideoNotice() {
           }
           if (at > now || now - at > NOTICE_DAYS * 86400000) continue
           const n = noticeFor(v)
-          if (!dismissed.includes(n.key)) found.set(n.key, { label: n.label })
+          if (dismissed.includes(n.key)) continue
+          // Mehrere Tage in einer Meldung: auf das ganze Konzert verlinken, sonst genau auf das Video
+          const href = found.has(n.key) && (v.category === 'WINTER' || v.category === 'SOMMER') && v.year
+            ? `/intern/videos?v=${encodeSelection({ cat: v.category, year: v.year, day: null, slot: null })}`
+            : videoHref(v)
+          found.set(n.key, { label: n.label, href })
         }
         setNotices([...found].map(([key, x]) => ({ key, ...x })))
       })
@@ -81,7 +88,7 @@ function NewVideoNotice() {
             ) : (
               <>
                 <p className="font-semibold text-gray-900 dark:text-white"><T value={"Neu freigeschaltet:"} /> {n.label}</p>
-                <Link href="/intern/videos" className="text-sm font-medium text-green-700 dark:text-green-400 hover:underline"><T value={"Jetzt ansehen →"} /></Link>
+                <Link href={n.href ?? '/intern/videos'} className="inline-flex items-center text-sm font-medium text-green-700 dark:text-green-400 hover:underline"><T value={"Jetzt ansehen"} /><ArrowRight /></Link>
               </>
             )}
           </div>

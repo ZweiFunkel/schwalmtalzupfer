@@ -1,4 +1,5 @@
 'use client'
+import ArrowRight from '@/components/ArrowRight'
 import { safeUrl } from '@/lib/safeUrl'
 import { T } from '@/lib/i18n/LanguageProvider'
 import React, { useEffect, useState } from 'react'
@@ -161,7 +162,7 @@ export default function TermineKonzerteSection({ content }: { content: TermineKo
                     <div className="mt-auto pt-4 flex items-center gap-3">
                       {!cancelled && <DaysUntil date={t.date} />}
                       <Link href={`/termine#${terminAnchor(t.date, t.title)}`}
-                        className="ml-auto text-xs text-gray-400 hover:text-green-500 dark:hover:text-green-400 transition"><T value={" Details → "} /></Link>
+                        className="ml-auto text-xs text-gray-400 hover:text-green-500 dark:hover:text-green-400 transition"><T value={" Details"} /><ArrowRight /></Link>
                       {cancelled && linkedMeldung && (
                         <button
                           onClick={() => setActiveMeldungId(t.meldungId!)}

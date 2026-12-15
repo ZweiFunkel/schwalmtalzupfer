@@ -233,10 +233,12 @@ function WatchArea({
   /** Tage-Auswahl unter dem Player */
   below?: React.ReactNode
 }) {
-  const wrapperRef = React.useRef<HTMLDivElement>(null)
-  const placeholderParentRef = React.useRef<HTMLDivElement>(null)
+  const boxRef = React.useRef<HTMLDivElement>(null)
+  const slotRef = React.useRef<HTMLDivElement>(null)
   const sentinelRef = React.useRef<HTMLDivElement>(null)
-  const lastHeightRef = React.useRef(0)
+  const slotHeightRef = React.useRef(0)
+  const pipStateRef = React.useRef<{ pip: string; t: number } | null>(null)
+  const pendingSeekRef = React.useRef<number | null>(null)
   const dragStateRef = React.useRef<{ startX: number; startY: number; startLeft: number; startTop: number } | null>(null)
   const pipWindowRef = React.useRef<Window | null>(null)
   const playerRef = React.useRef<any>(null)
@@ -244,7 +246,9 @@ function WatchArea({
   const [playlistItems, setPlaylistItems] = useState<PlaylistItem[]>([])
   const [playlistLoading, setPlaylistLoading] = useState(activeVideo.type === 'PLAYLIST')
   const [currentVideoId, setCurrentVideoId] = useState(activeVideo.type === 'VIDEO' ? activeVideo.youtubeId : '')
-  const [manualMiniOpen, setManualMiniOpen] = useState(false)
+  const [started, setStarted] = useState(false)
+  const [scrolledAway, setScrolledAway] = useState(false)
+  const [miniClosed, setMiniClosed] = useState(false)
   const [miniPos, setMiniPos] = useState<{ left: number; top: number } | null>(null)
   const [systemPipActive, setSystemPipActive] = useState(false)
   const [systemPipSupported, setSystemPipSupported] = useState(false)
@@ -259,32 +263,36 @@ function WatchArea({
     setSystemPipSupported(typeof window !== 'undefined' && !!window.documentPictureInPicture)
   }, [])
 
-  // Miniplayer nur noch per Klick auf den Auslöser, nicht mehr automatisch
-  // beim Runterscrollen.
-  const mini = !systemPipActive && manualMiniOpen
+  // Miniplayer: erscheint von selbst, sobald ein gestartetes Video aus dem Bild gescrollt ist
+  const mini = !systemPipActive && started && scrolledAway && !miniClosed
+
+  useEffect(() => {
+    function check() {
+      const slot = slotRef.current
+      if (!slot) return
+      // sobald mehr als die Haelfte unter der Kopfleiste verschwunden ist
+      const rect = slot.getBoundingClientRect()
+      const away = rect.bottom < 80 + rect.height / 2
+      // Hoehe vor dem Verkleinern merken, damit die Seite nicht springt
+      if (!away) slotHeightRef.current = slot.offsetHeight
+      setScrolledAway(away)
+      if (!away) setMiniClosed(false)
+    }
+    check()
+    window.addEventListener('scroll', check, { passive: true })
+    window.addEventListener('resize', check)
+    return () => { window.removeEventListener('scroll', check); window.removeEventListener('resize', check) }
+  }, [])
 
   useEffect(() => {
     if (!mini) setMiniPos(null)
-  }, [mini])
-
-  // Hält die zuletzt gerenderte Höhe des normalen (nicht-mini) Bereichs fest, damit beim
-  // Umschalten auf den (position:fixed, also aus dem Textfluss genommenen) Mini-Player ein
-  // gleich hoher Platzhalter eingesetzt werden kann - sonst rutscht der gesamte Seiteninhalt
-  // beim Verkleinern/Wiederherstellen abrupt um die fehlende/wiederkehrende Höhe.
-  useEffect(() => {
-    if (mini) return
-    const el = wrapperRef.current
-    if (!el) return
-    const ro = new ResizeObserver(([entry]) => { lastHeightRef.current = entry.contentRect.height })
-    ro.observe(el)
-    return () => ro.disconnect()
   }, [mini])
 
   // Mini-Player verschiebbar machen. Pointer Capture sorgt dafür, dass Move/Up-Events
   // auch dann noch an den Griff gehen, wenn der Zeiger währenddessen über das YouTube-
   // Iframe wandert (das Iframe würde die Events sonst selbst abfangen).
   function onDragPointerDown(e: React.PointerEvent<HTMLDivElement>) {
-    const box = wrapperRef.current
+    const box = boxRef.current
     if (!box) return
     e.currentTarget.setPointerCapture(e.pointerId)
     const rect = box.getBoundingClientRect()
@@ -292,7 +300,7 @@ function WatchArea({
   }
   function onDragPointerMove(e: React.PointerEvent<HTMLDivElement>) {
     const drag = dragStateRef.current
-    const box = wrapperRef.current
+    const box = boxRef.current
     if (!drag || !box) return
     const rect = box.getBoundingClientRect()
     const nextLeft = drag.startLeft + (e.clientX - drag.startX)
@@ -310,42 +318,66 @@ function WatchArea({
 
   // Schmale Ansicht: die Liste steht unter dem Player, also wieder nach oben
   function playSong(videoId: string) {
-    setAutoplay(true)
+    const frame = pipWindowRef.current?.document.querySelector('iframe')
+    if (frame) {
+      // Laeuft gerade Bild-in-Bild: dort weiterspielen, hier nur die Auswahl mitziehen
+      setAutoplay(false)
+      frame.src = pipSrc(videoId, 0)
+    } else {
+      setAutoplay(true)
+      if (videoId === currentVideoId) playerRef.current?.playVideo?.()
+    }
     setCurrentVideoId(videoId)
-    if (videoId === currentVideoId) playerRef.current?.playVideo?.()
     if (window.innerWidth < 1024) sentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
   function expandFromMini() {
-    setManualMiniOpen(false)
     sentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
+  function closeMini() {
+    playerRef.current?.pauseVideo?.()
+    setMiniClosed(true)
+  }
 
-  // Systemweiter Miniplayer: verschiebt den Player-Wrapper physisch in ein
-  // eigenständiges Document-Picture-in-Picture-Fenster (echtes Browser-Fenster,
-  // frei über alle Bildschirme verschiebbar). Stylesheets werden mitkopiert,
-  // damit Tailwind-Klassen im neuen Fenster (eigenes Document!) weiter greifen.
+  // Bild-in-Bild (Chrome/Edge): ein eigenes Fenster ueber allen anderen. Der Player wird dort
+  // neu geladen (pip.html) und spielt ab der aktuellen Stelle mit den folgenden Liedern weiter.
+  function pipSrc(videoId: string, seconds: number) {
+    const from = playlistItems.findIndex(i => i.videoId === videoId)
+    const ids = from >= 0 ? playlistItems.slice(from, from + 50).map(i => i.videoId) : [videoId]
+    return `${window.location.origin}/pip.html?v=${ids.join(',')}&t=${Math.floor(seconds)}`
+  }
   async function openSystemPip() {
-    if (!window.documentPictureInPicture || !wrapperRef.current) return
+    if (!window.documentPictureInPicture || !currentVideoId) return
     try {
-      const pipWindow = await window.documentPictureInPicture.requestWindow({ width: 400, height: 225 })
+      const seconds = playerRef.current?.getCurrentTime?.() || 0
+      const pipWindow = await window.documentPictureInPicture.requestWindow({ width: 480, height: 270 })
       pipWindowRef.current = pipWindow
-      document.querySelectorAll('link[rel="stylesheet"], style').forEach(node => {
-        pipWindow.document.head.appendChild(node.cloneNode(true))
-      })
-      pipWindow.document.body.style.margin = '0'
-      pipWindow.document.body.style.background = '#000'
-      pipWindow.document.body.appendChild(wrapperRef.current)
+      pipStateRef.current = null
+      pipWindow.document.body.style.cssText = 'margin:0;background:#000;overflow:hidden'
+      const frame = pipWindow.document.createElement('iframe')
+      frame.src = pipSrc(currentVideoId, seconds)
+      frame.allow = 'autoplay; encrypted-media; fullscreen'
+      frame.style.cssText = 'border:0;width:100vw;height:100vh'
+      pipWindow.document.body.appendChild(frame)
+      playerRef.current?.pauseVideo?.()
       setSystemPipActive(true)
+      pipWindow.addEventListener('message', (e: MessageEvent) => {
+        if (e.origin === window.location.origin && e.data?.pip) pipStateRef.current = e.data
+      })
       pipWindow.addEventListener('pagehide', () => {
-        if (placeholderParentRef.current && wrapperRef.current) {
-          placeholderParentRef.current.appendChild(wrapperRef.current)
-        }
         pipWindowRef.current = null
         setSystemPipActive(false)
+        const state = pipStateRef.current
+        if (!state) return
+        pendingSeekRef.current = state.t
+        setAutoplay(false)
+        setCurrentVideoId(prev => {
+          if (prev === state.pip) { playerRef.current?.seekTo?.(state.t, true); pendingSeekRef.current = null }
+          return state.pip
+        })
       })
     } catch (e) {
-      console.error('Systemweiter Miniplayer konnte nicht geöffnet werden:', e)
+      console.error('Bild-in-Bild konnte nicht geöffnet werden:', e)
     }
   }
   function closeSystemPip() {
@@ -411,9 +443,18 @@ function WatchArea({
 
   // Eingeklappte Playlist: die Spalte schrumpft auf reinen Icon-Platzbedarf.
   // Im Kinomodus liegt die Leiste unter dem Player: dort die beschriftete Zeile zeigen, das blosse Icon ginge unter.
+  function handleStateChange(e: { data: number }) {
+    if (e.data === 1) setStarted(true)
+    // Nach Bild-in-Bild: beim neu geladenen Lied an dieselbe Stelle springen
+    if (pendingSeekRef.current !== null && (e.data === 1 || e.data === 2 || e.data === 5)) {
+      playerRef.current?.seekTo?.(pendingSeekRef.current, true)
+      pendingSeekRef.current = null
+    }
+  }
+
   const railNarrow = playlistCollapsed && !theaterMode
 
-  const sideRail = isPlaylist && !mini && (
+  const sideRail = isPlaylist && (
     <div className={theaterMode
       ? 'flex flex-col gap-6'
       // lg:w-14/lg:w-[360px] + transition-[width]: die Spalte animiert selbst
@@ -497,48 +538,44 @@ function WatchArea({
     <>
       {/* Markiert die ursprüngliche Position des Players für IntersectionObserver + Zurückspringen aus dem Mini-Player */}
       <div ref={sentinelRef} aria-hidden className="scroll-mt-24" />
-      {/* Platzhalter in Originalhöhe, damit der Seiteninhalt beim Verkleinern/Wiederherstellen
-          nicht abrupt springt (der eigentliche Wrapper wird beim Mini-Player aus dem Textfluss
-          genommen, siehe lastHeightRef oben). */}
-      {mini && <div style={{ height: lastHeightRef.current }} aria-hidden />}
-      <div ref={placeholderParentRef} className={mini ? undefined : 'mb-10'}>
+      <div className="mb-10">
         <div
-          ref={wrapperRef}
-          className={mini
-            ? 'fixed z-50 w-72 select-none rounded-xl bg-black shadow-2xl ring-1 ring-black/20 sm:w-80'
-            : `mx-auto max-w-5xl ${isPlaylist || theaterMode ? 'lg:mx-0 lg:max-w-none' : ''} flex flex-col gap-6 transition-all duration-300 ${theaterMode ? '' : 'lg:flex-row'}`
-          }
-          style={mini ? (miniPos ? { left: miniPos.left, top: miniPos.top } : { right: 16, bottom: 16 }) : undefined}
+          className={`mx-auto max-w-5xl ${isPlaylist || theaterMode ? 'lg:mx-0 lg:max-w-none' : ''} flex flex-col gap-6 transition-all duration-300 ${theaterMode ? '' : 'lg:flex-row'}`}
         >
-        {mini && (
+        <div className="min-w-0 lg:flex-1">
+          <div ref={slotRef} style={mini ? { height: slotHeightRef.current } : undefined}>
           <div
-            onPointerDown={onDragPointerDown}
-            onPointerMove={onDragPointerMove}
-            onPointerUp={onDragPointerUp}
-            onPointerCancel={onDragPointerUp}
-            className="flex touch-none items-center gap-1 rounded-t-xl bg-gray-900 px-2 py-1.5 cursor-move"
+            ref={boxRef}
+            className={mini ? 'fixed z-50 w-60 select-none rounded-xl bg-black shadow-2xl ring-1 ring-black/20 sm:w-80' : undefined}
+            style={mini ? (miniPos ? { left: miniPos.left, top: miniPos.top } : { right: 16, bottom: 88 }) : undefined}
           >
-            <span className="flex-1 truncate text-xs font-medium text-white">{currentTitle}</span>
-            <L as="button"
-              onClick={expandFromMini}
-              onPointerDown={e => e.stopPropagation()}
-              title="Zur normalen Ansicht"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-gray-300 transition hover:bg-white/10 hover:text-white"
+          {mini && (
+            <div
+              onPointerDown={onDragPointerDown}
+              onPointerMove={onDragPointerMove}
+              onPointerUp={onDragPointerUp}
+              onPointerCancel={onDragPointerUp}
+              className="flex touch-none items-center gap-1 rounded-t-xl bg-gray-900 px-2 py-1.5 cursor-move"
             >
-              <FullscreenIcon className="h-3.5 w-3.5" />
-            </L>
-            <L as="button"
-              onClick={onClose}
-              onPointerDown={e => e.stopPropagation()}
-              title="Schließen"
-              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-gray-300 transition hover:bg-white/10 hover:text-white"
-            >
-              <CloseIcon className="h-3.5 w-3.5" />
-            </L>
-          </div>
-        )}
-
-        <div className={mini ? undefined : 'min-w-0 lg:flex-1'}>
+              <span style={{ color: '#fff' }} className="flex-1 truncate text-xs font-medium">{shortTitle(currentTitle)}</span>
+              <L as="button"
+                onClick={expandFromMini}
+                onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+                title="Zur normalen Ansicht"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-gray-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <FullscreenIcon className="h-3.5 w-3.5" />
+              </L>
+              <L as="button"
+                onClick={closeMini}
+                onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
+                title="Schließen"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-gray-300 transition hover:bg-white/10 hover:text-white"
+              >
+                <CloseIcon className="h-3.5 w-3.5" />
+              </L>
+            </div>
+          )}
           <div
             className={`relative w-full overflow-hidden bg-black ${mini ? 'rounded-b-xl' : 'shadow-2xl rounded-xl'}`}
             style={{ aspectRatio: '16/9' }}
@@ -558,6 +595,7 @@ function WatchArea({
               thumbnailUrl={currentThumb}
               autoplay={autoplay}
               onReady={p => { playerRef.current = p }}
+              onStateChange={handleStateChange}
               onEnded={() => { setAutoplay(true); handleEnded() }}
               className="absolute inset-0 h-full w-full"
             />
@@ -568,7 +606,9 @@ function WatchArea({
           )}
           </div>
 
-        {!mini && (
+          </div>
+          </div>
+
           <>
             {/* Titel + Normal/Theater/Mini-Steuerung */}
             <div className="mt-3 flex items-start justify-between gap-3">
@@ -636,7 +676,6 @@ function WatchArea({
             </div>
             {below}
           </>
-        )}
         </div>
 
         {sideRail}
@@ -714,13 +753,21 @@ function addedAt(v: VideoEntry): number {
   return Number.isNaN(t) || v.released === false ? 0 : t
 }
 
-async function fetchPlaylist(playlistId: string): Promise<PlaylistItem[]> {
-  try {
-    const r = await fetch(`${API_BASE}/api/intern/videos/playlist/${playlistId}`, { credentials: 'include' })
-    return r.ok ? await r.json() : []
-  } catch {
-    return []
-  }
+// 5 Minuten merken (wie der Server), damit die Uebersicht nicht jedes Mal neu laedt
+const playlistCache = new Map<string, { at: number; items: Promise<PlaylistItem[]> }>()
+
+function fetchPlaylist(playlistId: string): Promise<PlaylistItem[]> {
+  const hit = playlistCache.get(playlistId)
+  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.items
+  const items: Promise<PlaylistItem[]> = fetch(`${API_BASE}/api/intern/videos/playlist/${playlistId}`, { credentials: 'include' })
+    .then(r => r.ok ? r.json() : [])
+    .catch(() => [])
+    .then((list: PlaylistItem[]) => {
+      if (list.length === 0) playlistCache.delete(playlistId)
+      return list
+    })
+  playlistCache.set(playlistId, { at: Date.now(), items })
+  return items
 }
 
 // ─── Uebersicht: Kacheln ──────────────────────────────────────────────────────
@@ -742,7 +789,7 @@ function Picture({ src }: { src: string | null }) {
   )
 }
 
-function GroupTile({ group, onOpen }: { group: Group; onOpen: (href: string) => void }) {
+function GroupTile({ group, songs, onOpen }: { group: Group; songs: Record<string, PlaylistItem[]> | null; onOpen: (href: string) => void }) {
   const released = group.entries.filter(v => v.released !== false)
   const locked = group.entries.filter(v => v.released === false)
   const label = group.cat === 'WEITERE' ? group.name : group.year
@@ -757,20 +804,20 @@ function GroupTile({ group, onOpen }: { group: Group; onOpen: (href: string) => 
       </div>
     )
   }
-  const days = released.filter(v => v.day).length
+  const days = new Set(released.map(v => v.day).filter(Boolean)).size
+  // Erst anzeigen, wenn alle Listen da sind: lieber keine Zahl als eine falsche
+  const complete = songs && released.every(v => v.type !== 'PLAYLIST' || songs[v.id]?.length)
+  const count = complete ? released.reduce((sum, v) => sum + (v.type === 'PLAYLIST' ? songs[v.id].length : 1), 0) : null
   const thumb = released.map(thumbnailFor).find(Boolean) ?? null
   return (
     <button onClick={() => onOpen(entryHref(group, released[0]))} className={TILE}>
       <Picture src={thumb} />
       <div className="p-3">
         <p className="font-semibold text-gray-800 dark:text-white"><T value={label!} /></p>
-        {group.cat !== 'WEITERE' && (
-          <p className="text-xs text-gray-400 dark:text-gray-500">
-            {days > 0
-              ? <>{days} <T value={days === 1 ? 'Tag' : 'Tage'} /></>
-              : <>{released.length} <T value={released.length === 1 ? 'Video' : 'Videos'} /></>}
-          </p>
-        )}
+        <p className="min-h-[1rem] text-xs text-gray-400 dark:text-gray-500">
+          {days > 1 && <>{days} <T value="Tage" />{count !== null && ' · '}</>}
+          {count !== null && <>{count} <T value={count === 1 ? 'Video' : 'Videos'} /></>}
+        </p>
         {locked.map(v => <p key={v.id} className="text-xs text-amber-600 dark:text-amber-400">⏳ <T value={tabLabel(group, v)} />: <T value={releaseLabel(v)} /></p>)}
         {released.some(isFresh) && <p className="text-xs font-semibold text-green-600 dark:text-green-400">🆕 <T value={"Neu"} /></p>}
       </div>
@@ -782,22 +829,21 @@ function Overview({ groups, onOpen }: { groups: Group[]; onOpen: (href: string) 
   const [query, setQuery] = useState('')
   const [songs, setSongs] = useState<Record<string, PlaylistItem[]> | null>(null)
   const inputRef = React.useRef<HTMLInputElement>(null)
-  const needSongs = query.trim().length > 1
+  const searching = query.trim().length > 1
 
-  // Liedtitel erst laden, wenn wirklich gesucht wird
+  // Inhalt aller Playlisten: Anzahl auf den Kacheln und Liedtitel fuer die Suche
   useEffect(() => {
-    if (!needSongs || songs) return
     let cancelled = false
     const playlists = groups.flatMap(g => g.entries).filter(v => v.type === 'PLAYLIST' && v.released !== false)
     Promise.all(playlists.map(async v => [v.id, await fetchPlaylist(v.youtubeId)] as const))
       .then(all => { if (!cancelled) setSongs(Object.fromEntries(all)) })
     return () => { cancelled = true }
-  }, [needSongs, songs, groups])
+  }, [groups])
 
   const words = query.trim().toLowerCase().split(/\s+/)
   const matches = (text: string) => words.every(word => text.toLowerCase().includes(word))
   const hits: { key: string; href: string; title: string; sub: string; thumb: string | null }[] = []
-  if (needSongs) {
+  if (searching) {
     for (const g of groups) {
       for (const v of g.entries) {
         if (v.released === false) continue
@@ -843,7 +889,7 @@ function Overview({ groups, onOpen }: { groups: Group[]; onOpen: (href: string) 
         )}
       </div>
 
-      {needSongs ? (
+      {searching ? (
         <>
           <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">
             {songs ? <>{hits.length} <T value="Treffer" /></> : <T value="Suche läuft…" />}
@@ -880,7 +926,7 @@ function Overview({ groups, onOpen }: { groups: Group[]; onOpen: (href: string) 
             <section key={title} className="mb-8">
               <h2 className="mb-3 text-base font-semibold text-gray-800 dark:text-white"><T value={title} /></h2>
               <div className="grid grid-cols-2 gap-3 sm:gap-4 md:grid-cols-3 lg:grid-cols-4">
-                {list.map(g => <GroupTile key={g.key} group={g} onOpen={onOpen} />)}
+                {list.map(g => <GroupTile key={g.key} group={g} songs={songs} onOpen={onOpen} />)}
               </div>
             </section>
           ))}

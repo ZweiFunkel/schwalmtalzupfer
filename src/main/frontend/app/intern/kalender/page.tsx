@@ -1,4 +1,5 @@
 'use client'
+import ArrowRight from '@/components/ArrowRight'
 import { T, L } from '@/lib/i18n/LanguageProvider'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import { getApiBase } from '@/lib/api'
@@ -163,7 +164,7 @@ function EventDetailModal({ event, onClose }: { event: KalenderTermin; onClose: 
 
         {event.link && (
           <a href={event.link} className="mt-4 inline-flex rounded-full bg-green-600 px-5 py-2 text-sm font-semibold text-white hover:bg-green-500 transition">
-            <T value="Ansehen" /> →
+            <T value="Ansehen" /><ArrowRight />
           </a>
         )}
 

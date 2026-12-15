@@ -1,4 +1,5 @@
 'use client'
+import ArrowRight from '@/components/ArrowRight'
 import { T } from '@/lib/i18n/LanguageProvider'
 import React, { useEffect, useState } from 'react'
 
@@ -80,7 +81,7 @@ export default function ConcertSlideshow({ title, subtitle, cover, slides }: {
         {slide?.link && (
           <a href={slide.link} target={slide.link.startsWith('tel:') ? undefined : '_blank'} rel="noopener noreferrer"
             className="rounded-full bg-green-600 px-5 py-2 text-sm font-semibold hover:bg-green-500 transition" style={white}>
-            <T value={slide.linkLabel ?? 'Zur Webseite'} /> →
+            <T value={slide.linkLabel ?? 'Zur Webseite'} /><ArrowRight />
           </a>
         )}
       </div>

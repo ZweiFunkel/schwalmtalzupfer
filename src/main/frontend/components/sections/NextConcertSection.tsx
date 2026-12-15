@@ -1,4 +1,5 @@
 'use client'
+import ArrowRight from '@/components/ArrowRight'
 import { T } from '@/lib/i18n/LanguageProvider'
 import React, { useEffect, useState } from 'react'
 import Link from 'next/link'
@@ -236,7 +237,7 @@ export default function NextConcertSection({ content }: { content: NextConcertCo
       {next && (
         <div className="relative mt-4 mx-auto max-w-3xl px-6 flex items-center gap-4">
           <Link href={`/termine#${terminAnchor(next.date, next.title)}`}
-            className="text-xs font-semibold text-green-600 dark:text-green-400 hover:text-green-500 transition"><T value={" Zum Termineintrag → "} /></Link>
+            className="text-xs font-semibold text-green-600 dark:text-green-400 hover:text-green-500 transition"><T value={" Zum Termineintrag"} /><ArrowRight /></Link>
           <span className="text-gray-300 dark:text-gray-700">·</span>
           <Link href="/termine" className="text-xs text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 transition"><T value={" Alle Termine "} /></Link>
         </div>
