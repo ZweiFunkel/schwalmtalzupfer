@@ -1,6 +1,8 @@
 package de.schwalmtalzupfer.video;
 
 import lombok.RequiredArgsConstructor;
+import org.springframework.scheduling.annotation.Scheduled;
+import java.util.Objects;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -205,6 +207,27 @@ public class VideoController {
         v.setThumbnailUrl(t);
     }
 
+    private static final String YT_BILD = "https://img.youtube.com/vi/";
+
+    /** Playlisten haben kein festes YouTube-Bild: dafuer das erste Video der Liste nehmen. */
+    void fillPlaylistThumbnail(Video v) {
+        if (v.getThumbnailUrl() != null || !"PLAYLIST".equals(v.getType())
+                || v.getYoutubeId() == null || v.getYoutubeId().isBlank()) return;
+        List<PlaylistItem> items = getPlaylistItems(v.getYoutubeId()).getBody();
+        if (items != null && !items.isEmpty()) v.setThumbnailUrl(YT_BILD + items.get(0).getVideoId() + "/hqdefault.jpg");
+    }
+
+    /** Fehlende Vorschaubilder nachholen (Link spaeter ergaenzt, Playlist anfangs leer, YouTube nicht erreichbar). */
+    @Scheduled(initialDelay = 60_000, fixedDelay = 10 * 60_000)
+    public void fehlendeVorschaubilder() {
+        for (Video v : videoRepository.findAllByOrderByPositionAscTitleAsc()) {
+            if (v.getThumbnailUrl() != null && !v.getThumbnailUrl().isBlank()) continue;
+            fillThumbnail(v);
+            fillPlaylistThumbnail(v);
+            if (v.getThumbnailUrl() != null) videoRepository.save(v);
+        }
+    }
+
     /** Neues Video anlegen - nur Vorstand/Admin */
     @PostMapping
     @PreAuthorize("hasAnyRole('BOARD', 'ADMIN')")
@@ -213,6 +236,7 @@ public class VideoController {
         org.slf4j.LoggerFactory.getLogger(VideoController.class).info("Video create: title={} releaseAt={}", video.getTitle(), video.getReleaseAt());
         video.setYoutubeId(video.getYoutubeId() == null ? null : video.getYoutubeId().trim());
         fillThumbnail(video);
+        fillPlaylistThumbnail(video);
         return ResponseEntity.ok(videoRepository.save(video));
     }
 
@@ -220,11 +244,18 @@ public class VideoController {
     @PutMapping("/{id}")
     @PreAuthorize("hasAnyRole('BOARD', 'ADMIN')")
     public ResponseEntity<Video> update(@PathVariable UUID id, @RequestBody Video video) {
-        if (!videoRepository.existsById(id)) return ResponseEntity.notFound().build();
+        Video alt = videoRepository.findById(id).orElse(null);
+        if (alt == null) return ResponseEntity.notFound().build();
         video.setId(id);
         org.slf4j.LoggerFactory.getLogger(VideoController.class).info("Video update: title={} releaseAt={}", video.getTitle(), video.getReleaseAt());
         video.setYoutubeId(video.getYoutubeId() == null ? null : video.getYoutubeId().trim());
+        // Anderer Link: ein automatisch gezogenes Bild passt nicht mehr
+        if (!Objects.equals(alt.getYoutubeId(), video.getYoutubeId())
+                && video.getThumbnailUrl() != null && video.getThumbnailUrl().startsWith(YT_BILD)) {
+            video.setThumbnailUrl(null);
+        }
         fillThumbnail(video);
+        fillPlaylistThumbnail(video);
         return ResponseEntity.ok(videoRepository.save(video));
     }
 

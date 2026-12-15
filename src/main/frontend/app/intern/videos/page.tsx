@@ -601,6 +601,9 @@ function WatchArea({
     dragStateRef.current = null
   }
 
+  // Beim Oeffnen zum Player springen: sonst bleibt man an der alten Stelle (auf dem Handy beim Footer)
+  useEffect(() => { sentinelRef.current?.scrollIntoView({ block: 'start' }) }, [])
+
   function expandFromMini() {
     setManualMiniOpen(false)
     sentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
@@ -752,7 +755,11 @@ function WatchArea({
                   ) : playlistItems.map((item, idx) => (
                     <button
                       key={item.videoId}
-                      onClick={() => setCurrentVideoId(item.videoId)}
+                      onClick={() => {
+                        setCurrentVideoId(item.videoId)
+                        // schmale Ansicht: die Liste steht unter dem Player, also wieder nach oben
+                        if (window.innerWidth < 1024) sentinelRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                      }}
                       className={`flex gap-2 rounded-lg p-2 text-left transition ${
                         currentVideoId === item.videoId
                           ? 'bg-green-600 text-white'
@@ -810,7 +817,7 @@ function WatchArea({
   return (
     <>
       {/* Markiert die ursprüngliche Position des Players für IntersectionObserver + Zurückspringen aus dem Mini-Player */}
-      <div ref={sentinelRef} aria-hidden />
+      <div ref={sentinelRef} aria-hidden className="scroll-mt-24" />
       {/* Platzhalter in Originalhöhe, damit der Seiteninhalt beim Verkleinern/Wiederherstellen
           nicht abrupt springt (der eigentliche Wrapper wird beim Mini-Player aus dem Textfluss
           genommen, siehe lastHeightRef oben). */}
